@@ -1,0 +1,40 @@
+name: Quantum Issue 3293 Linux Docker acceptance
+on:
+  push:
+    branches:
+      - ci/issue3293-validation
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: issue3293-validation
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out verification materials
+        uses: actions/checkout@v4
+      - name: Verify the exact submitted base and Python syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile verification/accept-docker.py verification/scope_lab.py
+          test -s 3293-preserve-scope-quota.patch
+          docker version
+          git --version
+          python3 --version
+      - name: Run isolated upstream versus patched Docker acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 verification/accept-docker.py --output "${RUNNER_TEMP}/issue3293-lab"
+      - name: Upload full build and acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue3293-linux-docker-evidence
+          path: ${{ runner.temp }}/issue3293-lab/
+          if-no-files-found: warn
+          retention-days: 14
