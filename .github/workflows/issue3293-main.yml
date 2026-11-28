@@ -1,0 +1,130 @@
+name: Scope persistence on main
+on:
+  push:
+    branches: [ci/issue3293-main-20261128]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [1672af6a6ffc0ee59601e46e74e019f13e78365e, f91dc501a1c577e0691388b5bec717f721b13729]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: backend/go.sum
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Verify source and inject identical tests into control only
+        run: |
+          set -eu
+          mkdir evidence
+          git rev-parse HEAD | tee evidence/head.txt
+          test "$(git rev-parse HEAD)" = "${{ matrix.revision }}"
+          git diff --check 1672af6a6ffc0ee59601e46e74e019f13e78365e f91dc501a1c577e0691388b5bec717f721b13729
+          if [ "$(git rev-parse HEAD)" = "1672af6a6ffc0ee59601e46e74e019f13e78365e" ]; then
+            git show f91dc501a1c577e0691388b5bec717f721b13729:backend/pkg/settings/settings_scopes_quota_test.go > backend/pkg/settings/settings_scopes_quota_test.go
+          fi
+      - name: Verify all eight regression outcomes and causes
+        working-directory: backend
+        shell: bash
+        run: |
+          set +e
+          go test -count=1 -json -run '^TestMergeDefaultEnabledBackendScopes_PreservesPersistedScope$' ./pkg/settings > ../evidence/regression.jsonl
+          rc=$?
+          set -e
+          python3 - "$rc" <<'PY'
+          import json, subprocess, sys
+          events=[json.loads(x) for x in open('../evidence/regression.jsonl') if x.strip()]
+          control=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='1672af6a6ffc0ee59601e46e74e019f13e78365e'
+          action='fail' if control else 'pass'
+          variants={e['Test'] for e in events if e.get('Action')==action and '/enabled=' in e.get('Test','')}
+          assert len(variants)==8 and int(sys.argv[1])==int(control), (variants,sys.argv[1])
+          if control:
+              reasons={e['Test'] for e in events if 'persisted quota changed: got <nil>' in e.get('Output','')}
+              assert reasons==variants, (reasons,variants)
+          PY
+      - name: Remove injected control file
+        if: always() && matrix.revision == '1672af6a6ffc0ee59601e46e74e019f13e78365e'
+        run: rm -f backend/pkg/settings/settings_scopes_quota_test.go
+      - name: Backend race and integration tests
+        if: always()
+        working-directory: backend
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -race -count=1 ./... -timeout 45s | tee ../evidence/race.log
+      - name: Project lint
+        if: always()
+        working-directory: backend
+        shell: bash
+        run: |
+          set -o pipefail
+          linter="$(cd build && go tool -n golangci-lint)"
+          "$linter" run --path-prefix=backend 2>&1 | tee ../evidence/lint.log
+      - name: Project format
+        if: always()
+        working-directory: backend
+        run: go fmt ./... && git diff --exit-code | tee ../evidence/format.diff
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-${{ matrix.revision }}
+          path: evidence/
+  persistence:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+        revision: [1672af6a6ffc0ee59601e46e74e019f13e78365e, f91dc501a1c577e0691388b5bec717f721b13729]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 55ff6f98492d7a01b5ccee85b9480018d676c89d
+          path: verifier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        if: runner.os == 'Windows'
+        with:
+          go-version: stable
+          cache-dependency-path: app/backend/go.sum
+      - shell: bash
+        run: |
+          mkdir evidence
+          git -C app rev-parse HEAD | tee evidence/head.txt
+          test "$(git -C app rev-parse HEAD)" = "${{ matrix.revision }}"
+          test "$(git -C verifier rev-parse HEAD)" = "55ff6f98492d7a01b5ccee85b9480018d676c89d"
+      - if: runner.os == 'Linux'
+        working-directory: app
+        run: docker build --build-arg VERSION=scope-test --build-arg REVISION=${{ matrix.revision }} -f _docker/Dockerfile -t scope-test .
+      - if: runner.os == 'Windows'
+        working-directory: app/backend
+        run: go build -o ../../scope-test.exe .
+      - name: API and SQLite across two restarts
+        shell: bash
+        run: |
+          args=(--binary ./scope-test.exe)
+          if [[ "$RUNNER_OS" == Linux ]]; then args=(--docker-image scope-test); fi
+          if [[ "${{ matrix.revision }}" == "1672af6a6ffc0ee59601e46e74e019f13e78365e" ]]; then args+=(--expect-loss); fi
+          python verifier/verification/scope_lab.py "${args[@]}" --root lab --report evidence/persistence.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: persistence-${{ matrix.os }}-${{ matrix.revision }}
+          path: evidence/
