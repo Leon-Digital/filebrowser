@@ -1,13 +1,13 @@
-name: Quantum 3293 acceptance on 1672af6a
+name: Quantum 3293 acceptance on stable-2.1.0
 on:
   push:
-    branches: [ci/issue3293-validation-1672af6a]
+    branches: [ci/stable-2.1.0-quota]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/ci/issue3293-validation-1672af6a'
+    if: github.ref == 'refs/heads/ci/stable-2.1.0-quota'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -34,11 +34,10 @@ jobs:
           dest="$RUNNER_TEMP/evidence"
           lab="$RUNNER_TEMP/issue3293-lab"
           mkdir -p "$dest"
-          cp 3293-preserve-scope-quota.patch "$dest/"
           cp verification/{accept-docker,scope_lab}.py "$dest/"
           cp .github/workflows/issue3293-linux-docker.yml "$dest/"
           if test -d "$lab"; then
-            find "$lab" -maxdepth 1 -type f -exec cp '{}' "$dest/" \;
+            find "$lab" -maxdepth 1 -type f ! -name '*.tar' -exec cp '{}' "$dest/" \;
             for variant in original patched; do
               log="$lab/lab-$variant/server.log"
               if test -f "$log"; then cp "$log" "$dest/server-$variant.log"; fi
@@ -50,7 +49,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: issue3293-1672af6a-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: issue3293-stable-2.1.0-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/evidence/
           retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: stable-quota-tested-image
+          path: ${{ runner.temp }}/issue3293-lab/stable-quota-image.tar
+          retention-days: 7
           if-no-files-found: error

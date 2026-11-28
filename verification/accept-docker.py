@@ -2,7 +2,8 @@
 images, caches, containers and synthetic data; never pushes or publishes anything.
 """
 import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, time
-BASE='1672af6a6ffc0ee59601e46e74e019f13e78365e'
+BASE='487e52ab777ee0bc603e18bc895159638564b473'
+CANDIDATE='126820639e72bec71b3b9238a86b1802e2f855c3'
 HERE=pathlib.Path(__file__).resolve().parent
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -29,25 +30,18 @@ def main():
             checkout=root/variant
             run('checkout-'+variant,['git','worktree','add','--detach',str(checkout),BASE],repo)
             assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=checkout,text=True).strip()==BASE
-        patch=HERE.parent/'3293-preserve-scope-quota.patch'
-        summary['patch_sha256']=hashlib.sha256(patch.read_bytes()).hexdigest()
-        if summary['patch_sha256'] != 'ad3672dc006c3aa6d340c003a43d0e9146fce19bf351cca4cbc3b40847a87f78':
-            raise ValueError('Unexpected candidate patch')
-        run('patch-check',['git','apply','--check',str(patch)],root/'patched')
-        run('patch-apply',['git','apply',str(patch)],root/'patched')
-        # The control contains the identical regression test, with original production code.
+        patched=root/'patched'
+        run('fetch-candidate',['git','fetch','https://github.com/Leon-Digital/filebrowser.git','refs/heads/candidate/stable-2.1.0-quota'],repo)
+        run('candidate-checkout',['git','checkout','--detach',CANDIDATE],patched)
+        if subprocess.check_output(['git','rev-parse','HEAD^'],cwd=patched,text=True).strip()!=BASE:
+            raise ValueError('Unexpected candidate parent')
+        run('candidate-diff-check',['git','diff','--check',BASE,CANDIDATE],patched)
+        changed=subprocess.check_output(['git','diff','--name-only',BASE,CANDIDATE],cwd=patched,text=True).splitlines()
         test='backend/pkg/settings/settings_scopes_quota_test.go'
-        patched = root/'patched'
-        run('stage',['git','add','--','backend/pkg/settings/settings.go',test],patched)
-        run('staged-diff-check',['git','diff','--cached','--check'],patched)
-        run('commit',['git','-c','user.name=Quantum CI','-c','user.email=ci@example.invalid','commit','-m','Preserve persisted backend scope fields (#3293)'],patched)
-        patch_commit = subprocess.check_output(['git','rev-parse','HEAD'],cwd=patched,text=True).strip()
-        parent = subprocess.check_output(['git','rev-parse','HEAD^'],cwd=patched,text=True).strip()
-        if parent != BASE:
-            raise ValueError('Unexpected patch parent')
-        summary['patch_commit'] = patch_commit
+        if set(changed)!={'backend/pkg/settings/settings.go',test}: raise ValueError('Unexpected changed files')
+        patch_commit=CANDIDATE
+        summary['patch_commit']=CANDIDATE
         save()
-        run('bundle',['git','bundle','create',str(root/'candidate.bundle'),'HEAD','^'+BASE],patched)
         shutil.copy2(root/'patched'/test,root/'original'/test)
         run('diff-check',['git','diff','--check'],root/'patched')
         cache=root/'go-cache';cache.mkdir()
@@ -90,6 +84,7 @@ def main():
             command=[sys.executable,str(HERE/'scope_lab.py'),'--docker-image',tag,'--root',str(root/('lab-'+variant)),'--report',str(root/('docker-'+variant+'.json'))]
             if variant=='original':command+=['--expect-loss']
             run('api-sqlite-'+variant,command)
+        run('export-tested-image',['docker','save','-o',str(root/'stable-quota-image.tar'),summary['images']['patched']['tag']])
         summary['status']='PASS'
     except Exception as e:
         summary['status']='FAIL_OR_BLOCKED';summary['error']=str(e)
