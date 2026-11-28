@@ -1,40 +1,56 @@
-name: Quantum Issue 3293 Linux Docker acceptance
+name: Quantum 3293 acceptance on 1672af6a
 on:
   push:
-    branches:
-      - ci/issue3293-validation
+    branches: [ci/issue3293-validation-1672af6a]
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: issue3293-validation
-  cancel-in-progress: false
 jobs:
   verify:
+    if: github.ref == 'refs/heads/ci/issue3293-validation-1672af6a'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
-      - name: Check out verification materials
-        uses: actions/checkout@v4
-      - name: Verify the exact submitted base and Python syntax
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m py_compile verification/accept-docker.py verification/scope_lab.py
-          test -s 3293-preserve-scope-quota.patch
-          docker version
-          git --version
-          python3 --version
-      - name: Run isolated upstream versus patched Docker acceptance
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 verification/accept-docker.py --output "${RUNNER_TEMP}/issue3293-lab"
-      - name: Upload full build and acceptance evidence
-        if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: issue3293-linux-docker-evidence
-          path: ${{ runner.temp }}/issue3293-lab/
-          if-no-files-found: warn
-          retention-days: 14
+          persist-credentials: false
+      - name: Validate materials and run both variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          {
+            git rev-parse HEAD
+            git --version
+            docker version
+            python3 -m py_compile verification/{accept-docker,scope_lab}.py
+            python3 verification/accept-docker.py --output "$RUNNER_TEMP/issue3293-lab"
+          } 2>&1 | tee "$RUNNER_TEMP/evidence/driver.log"
+      - name: Collect evidence including partial runs
+        if: always()
+        shell: bash
+        run: |
+          set -eu
+          dest="$RUNNER_TEMP/evidence"
+          lab="$RUNNER_TEMP/issue3293-lab"
+          mkdir -p "$dest"
+          cp 3293-preserve-scope-quota.patch "$dest/"
+          cp verification/{accept-docker,scope_lab}.py "$dest/"
+          cp .github/workflows/issue3293-linux-docker.yml "$dest/"
+          if test -d "$lab"; then
+            find "$lab" -maxdepth 1 -type f -exec cp '{}' "$dest/" \;
+            for variant in original patched; do
+              log="$lab/lab-$variant/server.log"
+              if test -f "$log"; then cp "$log" "$dest/server-$variant.log"; fi
+            done
+          fi
+          cd "$dest"
+          sha256sum -- * > ../issue3293-sums
+          mv ../issue3293-sums SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue3293-1672af6a-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 30
+          if-no-files-found: error

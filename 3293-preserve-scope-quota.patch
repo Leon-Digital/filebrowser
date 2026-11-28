@@ -1,5 +1,4 @@
 diff --git a/backend/pkg/settings/settings.go b/backend/pkg/settings/settings.go
-index 4c80d6c0f5a8d662c8d8158cee658d740c024c5c..99a65b3b86bf27af1d43e85d33090c546b92f2a3 100644
 --- a/backend/pkg/settings/settings.go
 +++ b/backend/pkg/settings/settings.go
 @@ -107,11 +107,9 @@ func MergeDefaultEnabledBackendScopes(existing []users.BackendScope, declined []
@@ -19,7 +18,6 @@ index 4c80d6c0f5a8d662c8d8158cee658d740c024c5c..99a65b3b86bf27af1d43e85d33090c54
  	for _, s := range existing {
 diff --git a/backend/pkg/settings/settings_scopes_quota_test.go b/backend/pkg/settings/settings_scopes_quota_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..b77e03add27a3a03bd4f1633c4567fae40eacc42
 --- /dev/null
 +++ b/backend/pkg/settings/settings_scopes_quota_test.go
 @@ -0,0 +1,64 @@
