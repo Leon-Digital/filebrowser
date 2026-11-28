@@ -1,0 +1,37 @@
+name: Import verified issue 3293 candidate
+on:
+  push:
+    branches: [ci/issue3293-import-1672af6a]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import exact candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=1672af6a6ffc0ee59601e46e74e019f13e78365e
+          candidate=d4a3755862bc558d5c12534f621217ef9c496227
+          archive="$RUNNER_TEMP/accepted.zip"
+          gh api repos/Leon-Digital/filebrowser/actions/artifacts/15256098941/zip > "$archive"
+          echo "a6d979a6c5abd15fba282fbd28fa0f496c7309bd9d4ddf6f44bdb9ce0328c621  $archive" | sha256sum -c -
+          unzip -p "$archive" candidate.bundle > "$RUNNER_TEMP/candidate.bundle"
+          git fetch --no-tags https://github.com/gtsteffaniak/filebrowser.git "$base"
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          git bundle verify "$RUNNER_TEMP/candidate.bundle"
+          git fetch "$RUNNER_TEMP/candidate.bundle" HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$candidate"
+          test "$(git show -s --format=%P "$candidate")" = "$base"
+          git diff --check "$base" "$candidate"
+          printf '%s\n' backend/pkg/settings/settings.go backend/pkg/settings/settings_scopes_quota_test.go > "$RUNNER_TEMP/expected-files"
+          git diff --name-only "$base" "$candidate" | diff -u "$RUNNER_TEMP/expected-files" -
+          git push origin "$candidate:refs/heads/candidate/issue3293-1672af6a"
+          git ls-remote --exit-code origin refs/heads/candidate/issue3293-1672af6a | grep -F "$candidate"
