@@ -169,14 +169,26 @@ func validateUserManagerScopes(manager *users.User, requested []users.FrontendSc
 		if !ok {
 			continue
 		}
-		for _, ownScope := range manager.BackendScopes {
-			if ownScope.Path == source.Path {
-				allowed[source.Path] = ownScope
-				break
+		var ownScope *users.BackendScope
+		for i := range manager.BackendScopes {
+			if manager.BackendScopes[i].Path != source.Path {
+				continue
 			}
+			if ownScope != nil {
+				return fmt.Errorf("manager has ambiguous duplicate scopes for source %q", source.Name)
+			}
+			ownScope = &manager.BackendScopes[i]
+		}
+		if ownScope != nil {
+			allowed[source.Path] = *ownScope
 		}
 	}
+	seenRequestedSources := make(map[string]bool, len(backend))
 	for i, requestedScope := range backend {
+		if seenRequestedSources[requestedScope.Path] {
+			return fmt.Errorf("a source may only be assigned once")
+		}
+		seenRequestedSources[requestedScope.Path] = true
 		frontendScope := requested[i]
 		source, sourceOK := users.ResolveSourceKey(frontendScope.Name)
 		if !sourceOK {
