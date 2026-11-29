@@ -439,7 +439,13 @@ export default {
         && !this.user.permissions?.admin;
     },
     canEditScopes() {
-      return !!this.stateUser.permissions?.admin || (this.isManagedTarget && this.user.username !== "dirk.mueller");
+      if (this.stateUser.permissions?.admin) return true;
+      // Managers must be able to assign an allowed source when creating an account.
+      // Existing accounts remain limited to accounts they own; the Dirk exception
+      // is intentionally read-only for scopes and file permissions.
+      return this.isUserManager
+        && (this.isNew || this.isManagedTarget)
+        && this.user.username !== "dirk.mueller";
     },
     canDeleteTarget() {
       if (this.isNew || this.user.username === this.stateUser.username) return false;
