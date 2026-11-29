@@ -42,6 +42,68 @@ func userManagerOwnsTarget(actor, target *users.User) bool {
 		target.ManagedBy == actor.Username
 }
 
+// userManagerCanAccessTarget includes the one explicitly agreed exception.
+// It grants Tom access to edit dirk.mueller's account, but does not make that
+// account owned by Tom and therefore does not grant deletion rights.
+func userManagerCanAccessTarget(actor, target *users.User) bool {
+	if userManagerOwnsTarget(actor, target) {
+		return true
+	}
+	return actor != nil && target != nil && actor.UserManager &&
+		actor.Username == "tom" && target.Username == "dirk.mueller" &&
+		!target.Permissions.Admin && !target.UserManager
+}
+
+// validateManagerCreatePayload rejects backend-only and secret-bearing fields
+// before decoding into users.User. These fields are not safe to accept from a
+// limited manager even if later code happens to ignore them.
+func validateManagerCreatePayload(body []byte) error {
+	var envelope struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return err
+	}
+	if len(envelope.Data) == 0 || string(envelope.Data) == "null" {
+		return fmt.Errorf("user data is required")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(envelope.Data, &fields); err != nil {
+		return err
+	}
+	blocked := map[string]bool{
+		"id": true, "version": true, "perm": true,
+		"backendscopes": true, "backendsourcepermissions": true, "sourcepermissions": true,
+		"tokens": true, "apikeys": true, "totpsecret": true, "totpnonce": true,
+		"passkeycredentials": true, "pinneditems": true,
+		"usermanager": true, "managedby": true, "managedsources": true,
+	}
+	for key := range fields {
+		if blocked[strings.ToLower(key)] {
+			return fmt.Errorf("user managers cannot submit protected field %q", key)
+		}
+	}
+	if raw, ok := fields["otpEnabled"]; ok {
+		var enabled bool
+		if err := json.Unmarshal(raw, &enabled); err != nil {
+			return fmt.Errorf("invalid otpEnabled value")
+		}
+		if enabled {
+			return fmt.Errorf("user managers cannot configure OTP")
+		}
+	}
+	if raw, ok := fields["loginMethod"]; ok {
+		var method string
+		if err := json.Unmarshal(raw, &method); err != nil {
+			return fmt.Errorf("invalid loginMethod value")
+		}
+		if method != "" && method != string(users.LoginMethodPassword) {
+			return fmt.Errorf("user managers may create password-login accounts only")
+		}
+	}
+	return nil
+}
+
 func scopePathWithin(parent, child string) bool {
 	clean := func(value string) (string, bool) {
 		if strings.ContainsRune(value, '\\') || strings.ContainsRune(value, 0) {
@@ -94,7 +156,19 @@ func validateUserManagerScopes(manager *users.User, requested []users.FrontendSc
 			}
 		}
 	}
-	for _, requestedScope := range backend {
+	for i, requestedScope := range backend {
+		frontendScope := requested[i]
+		source, sourceOK := users.ResolveSourceKey(frontendScope.Name)
+		if !sourceOK {
+			return fmt.Errorf("requested source does not exist")
+		}
+		if requestedScope.Path == "/folder" || source.Path == "/folder" ||
+			strings.EqualFold(source.Name, "folder") || strings.EqualFold(frontendScope.Name, "folder") {
+			return fmt.Errorf("the test source /folder is not available to user managers")
+		}
+		if requestedScope.Quota != nil {
+			return fmt.Errorf("user managers cannot assign or change quotas")
+		}
 		ownScope, ok := allowed[requestedScope.Path]
 		if !ok {
 			return fmt.Errorf("source is outside the manager's delegated source list")
@@ -124,8 +198,17 @@ func validateManagerGlobalPermissions(actor *users.User, requested users.Permiss
 }
 
 func validateManagerCreate(actor *users.User, user *users.User) error {
+	if actor == nil || user == nil || !actor.UserManager {
+		return fmt.Errorf("user-manager authorization is required")
+	}
 	if user.UserManager || user.ManagedBy != "" || len(user.ManagedSources) != 0 {
 		return fmt.Errorf("user managers cannot assign management roles or ownership")
+	}
+	if user.LoginMethod != "" && user.LoginMethod != users.LoginMethodPassword {
+		return fmt.Errorf("user managers may create password-login accounts only")
+	}
+	if user.OtpEnabled || user.LockPassword {
+		return fmt.Errorf("user managers cannot configure OTP or lock passwords")
 	}
 	if err := validateManagerGlobalPermissions(actor, user.Permissions); err != nil {
 		return err
@@ -135,15 +218,35 @@ func validateManagerCreate(actor *users.User, user *users.User) error {
 	}
 	share := user.Permissions.Share && actor.Permissions.Share
 	user.Permissions = users.MarkPermissionsConfigured(users.Permissions{Share: share})
+	user.LoginMethod = users.LoginMethodPassword
+	user.OtpEnabled = false
+	user.LockPassword = false
 	user.UserManager = false
 	user.ManagedBy = actor.Username
 	user.ManagedSources = nil
+
+	// Discard all backend-only or administrator-controlled state. The API
+	// scopes remain the sole source of account file access and are converted
+	// by CreateUserKeepingProfile after this validation.
+	user.ID = 0
+	user.Version = 0
+	user.BackendScopes = nil
+	user.BackendSourcePermissions = nil
+	user.SourcePermissions = nil
+	user.Tokens = nil
+	user.ApiKeys = nil
+	user.TOTPSecret = ""
+	user.TOTPNonce = ""
+	user.PasskeyCredentials = nil
+	user.PinnedItems = nil
+	user.SidebarLinks = nil
+	user.ToolAccess = nil
 	return nil
 }
 
 func validateManagerPatch(actor, target *users.User, req *UserRequest) error {
 	allowed := map[string]bool{
-		"password": true, "otpEnabled": true, "requirePasswordChange": true,
+		"password": true, "requirePasswordChange": true,
 		"locale": true, "darkMode": true, "viewMode": true, "preview": true,
 		"sorting": true, "dateFormat": true, "gallerySize": true, "themeColor": true,
 		"singleClick": true, "stickySidebar": true, "showHidden": true, "hideFileExt": true,
@@ -220,7 +323,7 @@ func userGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, er
 		if err != nil {
 			return http.StatusInternalServerError, err
 		}
-		if !d.User.Permissions.Admin && userValue.Username != d.User.Username && !userManagerOwnsTarget(d.User, &userValue) {
+		if !d.User.Permissions.Admin && userValue.Username != d.User.Username && !userManagerCanAccessTarget(d.User, &userValue) {
 			return http.StatusForbidden, nil
 		}
 		userValue = PrepForFrontend(userValue)
@@ -246,7 +349,8 @@ func userGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, er
 	if !d.User.Permissions.Admin {
 		var visible []users.FrontendUser
 		for _, fe := range userListFE {
-			if d.User.UserManager && fe.ManagedBy == d.User.Username {
+			if d.User.UserManager && (fe.ManagedBy == d.User.Username ||
+				(d.User.Username == "tom" && fe.Username == "dirk.mueller" && !fe.Permissions.Admin && !fe.UserManager)) {
 				visible = append(visible, fe)
 			} else if !d.User.UserManager && fe.Username == d.User.Username {
 				visible = append(visible, fe)
@@ -353,6 +457,9 @@ func usersPostHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 		return http.StatusBadRequest, errors.ErrEmptyPassword
 	}
 	if !d.User.Permissions.Admin {
+		if err := validateManagerCreatePayload(body); err != nil {
+			return http.StatusForbidden, err
+		}
 		if err := validateManagerCreate(d.User, &req.User); err != nil {
 			return http.StatusForbidden, err
 		}
@@ -564,7 +671,8 @@ func userPatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 	}
 	isSelf := targetUsername == d.User.Username
 	isManagedTarget := userManagerOwnsTarget(d.User, &uValue)
-	if !d.User.Permissions.Admin && !isSelf && !isManagedTarget {
+	isManagerExceptionTarget := d.User.UserManager && d.User.Username == "tom" && uValue.Username == "dirk.mueller" && !uValue.Permissions.Admin && !uValue.UserManager
+	if !d.User.Permissions.Admin && !isSelf && !isManagedTarget && !isManagerExceptionTarget {
 		return http.StatusForbidden, nil
 	}
 	if !d.User.Permissions.Admin && isSelf {
@@ -572,7 +680,7 @@ func userPatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 			return http.StatusForbidden, err
 		}
 	}
-	if !d.User.Permissions.Admin && isManagedTarget {
+	if !d.User.Permissions.Admin && (isManagedTarget || isManagerExceptionTarget) {
 		if err = validateManagerPatch(d.User, &uValue, &req); err != nil {
 			return http.StatusForbidden, err
 		}
