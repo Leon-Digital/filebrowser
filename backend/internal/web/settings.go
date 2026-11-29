@@ -187,6 +187,9 @@ func userDefaultsLockMeta() (paths []string, message string) {
 }
 
 func settingsUserDefaultsGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	if d.User != nil && d.User.UserManager && !d.User.Permissions.Admin {
+		return http.StatusForbidden, fmt.Errorf("user managers cannot access global user defaults")
+	}
 	if scope := r.URL.Query().Get("scope"); scope != "" && scope != "default" {
 		return http.StatusBadRequest, fmt.Errorf("per-login user defaults scopes are no longer supported")
 	}
@@ -377,6 +380,9 @@ type shareDefaultsResponse struct {
 }
 
 func settingsShareDefaultsGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	if d.User != nil && d.User.UserManager && !d.User.Permissions.Admin {
+		return http.StatusForbidden, fmt.Errorf("user managers cannot access global share defaults")
+	}
 	enforced := state.GetEnforcedShareDefaults()
 	if !d.User.Permissions.Admin {
 		values := state.GetShareDefaults()
