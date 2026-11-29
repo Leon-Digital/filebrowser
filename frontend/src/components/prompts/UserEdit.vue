@@ -1,7 +1,7 @@
 <template>
   <div class="card-content">
     <errors v-if="error" :errorCode="error.status" />
-    <h2 class="message" v-if="user.loginMethod !== 'password' && !stateUser.permissions.admin">
+    <h2 class="message" v-if="user.loginMethod !== 'password' && !canManageUsers">
       <i class="material-symbols-outlined">sentiment_dissatisfied</i>
       <span>{{ $t("files.lonely") }}</span>
     </h2>
@@ -37,7 +37,7 @@
       </div>
       <hr />
     </div>
-    <div v-if="globalVars.passkeyAvailable" style="margin-top: 0.5em;">
+    <div v-if="globalVars.passkeyAvailable && (!isUserManager || user.username === stateUser.username)" style="margin-top: 0.5em;">
       <span>{{ $t("profileSettings.passkeys") }}</span>
       <div v-if="user.passkeyCredentials && user.passkeyCredentials.length > 0" class="passkey-list">
         <div v-for="pk in user.passkeyCredentials" :key="pk.id" class="passkey-item">
