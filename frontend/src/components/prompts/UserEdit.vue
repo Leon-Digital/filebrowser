@@ -848,10 +848,37 @@ export default {
       mutations.setLoading("users", true);
       try {
         if (this.isNew) {
-          const response = await settingsApi.getUserDefaults();
-          const defaults = response?.values ?? response;
+          let defaults;
+          if (this.stateUser.permissions.admin) {
+            const response = await settingsApi.getUserDefaults();
+            defaults = response?.values ?? response;
+          } else {
+            // Managers must not read global user defaults. Start from their own profile
+            // while explicitly clearing their scopes and all management privileges.
+            defaults = {
+              ...this.stateUser,
+              username: "",
+              password: "",
+              scopes: [],
+              userManager: false,
+              managedBy: "",
+              managedSources: [],
+              permissions: { admin: false, api: false, share: false, realtime: false },
+              requirePasswordChange: true,
+              lockPassword: false,
+              loginMethod: "password",
+            };
+          }
           this.user = this.normalizeFormUser(defaults, { fromDefaultsTemplate: true });
           this.user.password = "";
+          if (!this.stateUser.permissions.admin) {
+            this.user.scopes = [];
+            this.user.userManager = false;
+            this.user.managedBy = "";
+            this.user.managedSources = [];
+            this.user.permissions = this.defaultPermissions();
+            this.user.requirePasswordChange = true;
+          }
           // Ensure loginMethod is valid, set to first available method if not set or invalid
           const validMethods = [];
           if (this.globalVars.passwordAvailable) validMethods.push("password");
