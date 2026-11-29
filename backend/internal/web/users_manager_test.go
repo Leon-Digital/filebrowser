@@ -34,7 +34,9 @@ func TestValidateManagerCreatePayloadRejectsProtectedFields(t *testing.T) {
 	blocked := []string{
 		"id", "version", "perm", "backendScopes", "backendSourcePermissions",
 		"sourcePermissions", "tokens", "apiKeys", "totpSecret", "totpNonce",
-		"passkeyCredentials", "pinnedItems", "declinedDefaultSources", "effectiveToolAccess", "userManager", "managedBy", "managedSources",
+		"passkeyCredentials", "pinnedItems", "declinedDefaultSources", "effectiveToolAccess",
+		"lockPassword", "disableSettings", "disableUpdateNotifications", "showAdvancedProfile",
+		"userManager", "managedBy", "managedSources",
 	}
 	for _, field := range blocked {
 		t.Run(field, func(t *testing.T) {
@@ -251,23 +253,37 @@ func TestValidateManagerCreateRequiresPassword(t *testing.T) {
 	}
 }
 
-func TestValidateManagerCreateRejectsAdvancedAccountControls(t *testing.T) {
-	for _, field := range []string{"disableSettings", "disableUpdateNotifications", "showAdvancedProfile"} {
-		t.Run(field, func(t *testing.T) {
-			manager := &users.User{FrontendUser: users.FrontendUser{Username: "tom", UserManager: true}}
-			target := &users.User{FrontendUser: users.FrontendUser{Username: "new-account", Password: "some-password"}}
-			switch field {
-			case "disableSettings":
-				target.DisableSettings = true
-			case "disableUpdateNotifications":
-				target.DisableUpdateNotifications = true
-			case "showAdvancedProfile":
-				target.ShowAdvancedProfile = true
-			}
-			if err := validateManagerCreate(manager, target); err == nil {
-				t.Fatalf("user managers must not set %s", field)
-			}
-		})
+func TestValidateManagerCreatePreservesAdminAccountDefaults(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username:       "tom",
+			UserManager:    true,
+			ManagedSources: []string{"Gemeinsam"},
+		},
+		BackendScopes: []users.BackendScope{
+			{Path: "/nas-gemeinsam", Scope: "/band", Permissions: users.SourceFilePermissions{View: true, Download: true}},
+		},
+	}
+	target := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username:                  "new-account",
+			Password:                  "some-password",
+			LockPassword:              true,
+			DisableSettings:           true,
+			DisableUpdateNotifications: true,
+			ShowAdvancedProfile:       true,
+			FrontendScopes: []users.FrontendScope{{
+				Name: "Gemeinsam", Scope: "/band/chor",
+				Permissions: &users.SourceFilePermissions{View: true, Download: true},
+			}},
+		},
+	}
+	if err := validateManagerCreate(manager, target); err != nil {
+		t.Fatalf("server-prefilled account defaults must not block manager creation: %v", err)
+	}
+	if !target.LockPassword || !target.DisableSettings || !target.DisableUpdateNotifications || !target.ShowAdvancedProfile {
+		t.Fatal("manager validation unexpectedly overwrote administrator account defaults")
 	}
 }
 
