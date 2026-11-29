@@ -209,6 +209,9 @@ func validateManagerGlobalPermissions(actor *users.User, requested users.Permiss
 	if requested.Admin || requested.Api || requested.Realtime {
 		return fmt.Errorf("user managers cannot grant administrator, API, or realtime privileges")
 	}
+	if requested.HasAnyFilePermission() {
+		return fmt.Errorf("user managers cannot use deprecated global file permissions; use per-source scopes")
+	}
 	if requested.Share && !actor.Permissions.Share {
 		return fmt.Errorf("user manager cannot grant share permission they do not have")
 	}
