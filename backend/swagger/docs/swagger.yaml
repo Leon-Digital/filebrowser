@@ -1820,6 +1820,12 @@ definitions:
         type: boolean
       loginMethod:
         $ref: '#/definitions/users.LoginMethod'
+      managedBy:
+        type: string
+      managedSources:
+        items:
+          type: string
+        type: array
       newFileTemplate:
         description: list of custom filenames that will be used as template for new
           files
@@ -1909,6 +1915,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/users.ToolAccessMap'
         description: per-tool access overrides
+      userManager:
+        description: UserManager is a narrowly scoped account-management capability;
+          it is not global admin.
+        type: boolean
       username:
         type: string
       viewMode:
@@ -2151,6 +2161,12 @@ definitions:
         type: boolean
       loginMethod:
         $ref: '#/definitions/users.LoginMethod'
+      managedBy:
+        type: string
+      managedSources:
+        items:
+          type: string
+        type: array
       newFileTemplate:
         description: list of custom filenames that will be used as template for new
           files
@@ -2250,6 +2266,10 @@ definitions:
         type: string
       totpSecret:
         type: string
+      userManager:
+        description: UserManager is a narrowly scoped account-management capability;
+          it is not global admin.
+        type: boolean
       username:
         type: string
       version:
