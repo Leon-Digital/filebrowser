@@ -2410,7 +2410,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Created; returns {\\\"path\\\": \\\"\u003cdestination path\u003e\\\"}",
+                        "description": "Created; returns {\\\"path\\\": \\\"<destination path>\\\"}",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -2538,7 +2538,7 @@
         },
         "/api/resources/download": {
             "get": {
-                "description": "Returns the raw content of a file, multiple files, or a directory. Supports downloading files as archives in various formats.\n\n**Filename Encoding:**\n- The Content-Disposition header will always include both:\n1. `filename=\"...\"`: An ASCII-safe version of the filename for compatibility.\n2. `filename*=utf-8\"...`: The full UTF-8 encoded filename (RFC 6266/5987) for modern clients.\n\n**Multiple Files:**\n- Use repeated query parameters: `?file=file1.txt\u0026file=file2.txt\u0026file=file3.txt`\n- This supports filenames containing commas and special characters",
+                "description": "Returns the raw content of a file, multiple files, or a directory. Supports downloading files as archives in various formats.\n\n**Filename Encoding:**\n- The Content-Disposition header will always include both:\n1. `filename=\"...\"`: An ASCII-safe version of the filename for compatibility.\n2. `filename*=utf-8\"...`: The full UTF-8 encoded filename (RFC 6266/5987) for modern clients.\n\n**Multiple Files:**\n- Use repeated query parameters: `?file=file1.txt&file=file2.txt&file=file3.txt`\n- This supports filenames containing commas and special characters",
                 "consumes": [
                     "application/json"
                 ],
@@ -2868,7 +2868,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Preview returns suggested and candidates; extraction returns path and source. Extracted; returns {\\\"path\\\": \\\"\u003cdestination path\u003e\\\", \\\"source\\\": \\\"\u003ctoSource\u003e\\\"}",
+                        "description": "Preview returns suggested and candidates; extraction returns path and source. Extracted; returns {\\\"path\\\": \\\"<destination path>\\\", \\\"source\\\": \\\"<toSource>\\\"}",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -3446,7 +3446,7 @@
         },
         "/api/tools/duplicate-finder": {
             "get": {
-                "description": "Finds duplicate files using multi-stage filtering: size → type → fuzzy filename → progressive checksums. Files must match on size, MIME type, and have 50%+ filename similarity before checksum verification. Large fuzzy groups (\u003e10 files) are skipped to avoid false positives. Checksums use 2-pass progressive verification (header → middle) for accuracy while minimizing disk I/O (~16KB read per file).",
+                "description": "Finds duplicate files using multi-stage filtering: size → type → fuzzy filename → progressive checksums. Files must match on size, MIME type, and have 50%+ filename similarity before checksum verification. Large fuzzy groups (>10 files) are skipped to avoid false positives. Checksums use 2-pass progressive verification (header → middle) for accuracy while minimizing disk I/O (~16KB read per file).",
                 "consumes": [
                     "application/json"
                 ],
@@ -4751,7 +4751,7 @@
         },
         "/public/api/resources/download": {
             "get": {
-                "description": "Downloads raw content from a public share. Supports single files, multiple files, or directories as archives. Enforces download limits (global or per-user) and blocks anonymous users when per-user limits are enabled.\n\n**Multiple Files:**\n- Use repeated query parameters: `?file=file1.txt\u0026file=file2.txt\u0026file=file3.txt`\n- This supports filenames containing commas and special characters",
+                "description": "Downloads raw content from a public share. Supports single files, multiple files, or directories as archives. Enforces download limits (global or per-user) and blocks anonymous users when per-user limits are enabled.\n\n**Multiple Files:**\n- Use repeated query parameters: `?file=file1.txt&file=file2.txt&file=file3.txt`\n- This supports filenames containing commas and special characters",
                 "consumes": [
                     "application/json"
                 ],
@@ -6196,7 +6196,7 @@
                     "type": "string"
                 },
                 "userFilter": {
-                    "description": "Search filter for finding user by username. Default (\u0026(cn=%s)(objectClass=user)); override e.g. (email=%s) or (sAMAccountName=%s) for other directories.",
+                    "description": "Search filter for finding user by username. Default (&(cn=%s)(objectClass=user)); override e.g. (email=%s) or (sAMAccountName=%s) for other directories.",
                     "type": "string"
                 },
                 "userGroups": {
@@ -7847,6 +7847,15 @@
                 "loginMethod": {
                     "$ref": "#/definitions/users.LoginMethod"
                 },
+                "managedBy": {
+                    "type": "string"
+                },
+                "managedSources": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
                 "newFileTemplate": {
                     "description": "list of custom filenames that will be used as template for new files",
                     "type": "array",
@@ -7967,6 +7976,10 @@
                             "$ref": "#/definitions/users.ToolAccessMap"
                         }
                     ]
+                },
+                "userManager": {
+                    "description": "UserManager is a narrowly scoped account-management capability; it is not global admin.",
+                    "type": "boolean"
                 },
                 "username": {
                     "type": "string"
@@ -8301,6 +8314,15 @@
                 "loginMethod": {
                     "$ref": "#/definitions/users.LoginMethod"
                 },
+                "managedBy": {
+                    "type": "string"
+                },
+                "managedSources": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
                 "newFileTemplate": {
                     "description": "list of custom filenames that will be used as template for new files",
                     "type": "array",
@@ -8436,6 +8458,10 @@
                 },
                 "totpSecret": {
                     "type": "string"
+                },
+                "userManager": {
+                    "description": "UserManager is a narrowly scoped account-management capability; it is not global admin.",
+                    "type": "boolean"
                 },
                 "username": {
                     "type": "string"
