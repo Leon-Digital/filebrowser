@@ -80,6 +80,7 @@ func validateManagerCreatePayload(body []byte) error {
 		"backendscopes": true, "backendsourcepermissions": true, "sourcepermissions": true,
 		"tokens": true, "apikeys": true, "totpsecret": true, "totpnonce": true,
 		"passkeycredentials": true, "pinneditems": true,
+		"declineddefaultsources": true, "effectivetoolaccess": true,
 		"usermanager": true, "managedby": true, "managedsources": true,
 	}
 	for key := range normalizedFields {
@@ -139,6 +140,19 @@ func scopePathWithin(parent, child string) bool {
 func validateUserManagerScopes(manager *users.User, requested []users.FrontendScope) error {
 	if manager == nil || len(requested) == 0 {
 		return fmt.Errorf("at least one explicitly assigned source scope is required")
+	}
+	// Validate the raw API path before APIScopesToBackend normalizes it. This
+	// rejects traversal syntax even when normalization would land back inside
+	// the delegated directory.
+	for _, scope := range requested {
+		if strings.ContainsRune(scope.Scope, '\\\\') || strings.ContainsRune(scope.Scope, 0) {
+			return fmt.Errorf("requested scope contains an invalid path character")
+		}
+		for _, part := range strings.Split(scope.Scope, "/") {
+			if part == ".." {
+				return fmt.Errorf("requested scope must not contain parent traversal")
+			}
+		}
 	}
 	backend, err := users.APIScopesToBackend(requested)
 	if err != nil {
@@ -253,6 +267,8 @@ func validateManagerCreate(actor *users.User, user *users.User) error {
 	user.TOTPNonce = ""
 	user.PasskeyCredentials = nil
 	user.PinnedItems = nil
+	user.DeclinedDefaultSources = nil
+	user.EffectiveToolAccess = nil
 	user.SidebarLinks = nil
 	user.ToolAccess = nil
 	return nil
@@ -363,7 +379,8 @@ func userGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, er
 	if !d.User.Permissions.Admin {
 		var visible []users.FrontendUser
 		for _, fe := range userListFE {
-			if d.User.UserManager && (fe.ManagedBy == d.User.Username ||
+			if d.User.UserManager && (
+				(fe.Username != d.User.Username && fe.ManagedBy == d.User.Username && !fe.Permissions.Admin && !fe.UserManager) ||
 				(d.User.Username == "tom" && fe.Username == "dirk.mueller" && !fe.Permissions.Admin && !fe.UserManager)) {
 				visible = append(visible, fe)
 			} else if !d.User.UserManager && fe.Username == d.User.Username {
