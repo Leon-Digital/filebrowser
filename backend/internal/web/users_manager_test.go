@@ -281,7 +281,7 @@ func TestValidateManagerCreateAppliesSafeAccountDefaults(t *testing.T) {
 		FrontendUser: users.FrontendUser{
 			Username: "new-account",
 			Password: "some-password",
-			Scopes: []users.FrontendScope{{
+			FrontendScopes: []users.FrontendScope{{
 				Name: "Gemeinsam", Scope: "/band/chor",
 				Permissions: &users.SourceFilePermissions{View: true, Download: true},
 			}},
