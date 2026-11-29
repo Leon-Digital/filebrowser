@@ -198,3 +198,31 @@ func TestUserManagerAPIHandlerCreatesOwnedAccountWithForcedPasswordChange(t *tes
 		t.Fatalf("created account has unexpected backend scopes: %#v", created.BackendScopes)
 	}
 }
+
+
+func TestUserManagerAPIHandlerCannotPatchUnassignedAccount(t *testing.T) {
+	setupTestEnv(t)
+	manager := createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "tom", LoginMethod: users.LoginMethodPassword, UserManager: true,
+		},
+	}, "manager-password")
+	createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{Username: "unassigned", Locale: "en"},
+	}, "unassigned-password")
+
+	body := []byte(`{"which":["locale"],"data":{"locale":"de"}}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/users?username=unassigned", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	status, err := userPatchHandler(rec, req, &Context{User: manager})
+	if status != http.StatusForbidden {
+		t.Fatalf("unassigned account patch status=%d err=%v want 403", status, err)
+	}
+	unchanged, err := state.GetUserByUsername("unassigned")
+	if err != nil {
+		t.Fatalf("reload unassigned account: %v", err)
+	}
+	if unchanged.Locale != "en" {
+		t.Fatalf("unassigned account locale changed to %q despite denied request", unchanged.Locale)
+	}
+}
