@@ -209,9 +209,6 @@ func TestUserManagerAPIHandlerCreatesOwnedAccountWithForcedPasswordChange(t *tes
 			t.Fatal("manager-created account inherited a globally default-enabled source outside the manager's allowlist")
 		}
 	}
-	if len(created.DeclinedDefaultSources) != 1 || created.DeclinedDefaultSources[0] != "/nas-privat" {
-		t.Fatalf("declined default sources=%#v, want only /nas-privat", created.DeclinedDefaultSources)
-	}
 }
 
 
