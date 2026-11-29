@@ -461,10 +461,10 @@ func usersPostHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 		return http.StatusBadRequest, errors.ErrEmptyPassword
 	}
 	if !d.User.Permissions.Admin {
-		if err := validateManagerCreatePayload(body); err != nil {
+		if err = validateManagerCreatePayload(body); err != nil {
 			return http.StatusForbidden, err
 		}
-		if err := validateManagerCreate(d.User, &req.User); err != nil {
+		if err = validateManagerCreate(d.User, &req.User); err != nil {
 			return http.StatusForbidden, err
 		}
 	}
