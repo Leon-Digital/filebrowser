@@ -84,6 +84,7 @@ def main():
             command=[sys.executable,str(HERE/'scope_lab.py'),'--docker-image',tag,'--root',str(root/('lab-'+variant)),'--report',str(root/('docker-'+variant+'.json'))]
             if variant=='original':command+=['--expect-loss']
             run('api-sqlite-'+variant,command)
+        run('export-original-image',['docker','save','-o',str(root/'stable-v2.1.0-original-rollback-image.tar'),summary['images']['original']['tag']])
         run('export-tested-image',['docker','save','-o',str(root/'stable-quota-image.tar'),summary['images']['patched']['tag']])
         summary['status']='PASS'
     except Exception as e:
