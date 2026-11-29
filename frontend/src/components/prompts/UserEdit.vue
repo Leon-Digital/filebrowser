@@ -432,7 +432,11 @@ export default {
       return !!this.stateUser.permissions?.admin || this.isUserManager;
     },
     isManagedTarget() {
-      return this.isUserManager && this.user.managedBy === this.stateUser.username;
+      return this.isUserManager
+        && this.user.managedBy === this.stateUser.username
+        && this.user.username !== this.stateUser.username
+        && !this.user.userManager
+        && !this.user.permissions?.admin;
     },
     canEditScopes() {
       return !!this.stateUser.permissions?.admin || (this.isManagedTarget && this.user.username !== "dirk.mueller");
