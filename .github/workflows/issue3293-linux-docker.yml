@@ -1,13 +1,13 @@
 name: Quantum 3293 acceptance on stable-2.1.0
 on:
   push:
-    branches: [ci/stable-2.1.0-quota]
+    branches: [ci/stable-2.1.0-rollback-image-export]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/ci/stable-2.1.0-quota'
+    if: github.ref == 'refs/heads/ci/stable-2.1.0-rollback-image-export'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -59,4 +59,11 @@ jobs:
           name: stable-quota-tested-image
           path: ${{ runner.temp }}/issue3293-lab/stable-quota-image.tar
           retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: stable-v2.1.0-original-rollback-image
+          path: ${{ runner.temp }}/issue3293-lab/stable-v2.1.0-original-rollback-image.tar
+          retention-days: 30
           if-no-files-found: error
