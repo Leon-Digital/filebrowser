@@ -195,15 +195,21 @@ func applyUserDefaultsFrom(u *users.User, d UserDefaults, keepAccountPermissions
 		u.BackendSourcePermissions = make(map[string]users.SourceFilePermissions)
 	}
 	for i, scope := range u.BackendScopes {
-		if _, ok := u.BackendSourcePermissions[scope.Path]; !ok {
+		if perms, ok := u.BackendSourcePermissions[scope.Path]; ok {
+			if u.BackendScopes[i].Permissions.IsUnset() {
+				u.BackendScopes[i].Permissions = perms
+			}
+			continue
+		}
+		// Preserve permissions explicitly supplied on the scope. Defaults are
+		// only for scopes whose permissions are genuinely unset.
+		if u.BackendScopes[i].Permissions.IsUnset() {
 			perms := sourceDefaults
 			if u.Permissions.Admin {
 				perms = AdminSourceFilePermissions()
 			}
 			u.BackendScopes[i].Permissions = perms
 			u.BackendSourcePermissions[scope.Path] = perms
-		} else if u.BackendScopes[i].Permissions.IsUnset() {
-			u.BackendScopes[i].Permissions = u.BackendSourcePermissions[scope.Path]
 		}
 	}
 
