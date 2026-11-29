@@ -145,7 +145,7 @@ func validateUserManagerScopes(manager *users.User, requested []users.FrontendSc
 	// rejects traversal syntax even when normalization would land back inside
 	// the delegated directory.
 	for _, scope := range requested {
-		if strings.ContainsRune(scope.Scope, '\\\\') || strings.ContainsRune(scope.Scope, 0) {
+		if strings.ContainsRune(scope.Scope, '\\') || strings.ContainsRune(scope.Scope, 0) {
 			return fmt.Errorf("requested scope contains an invalid path character")
 		}
 		for _, part := range strings.Split(scope.Scope, "/") {
