@@ -76,7 +76,6 @@ func TestValidateManagerCreatePayloadRestrictsLoginAndOTP(t *testing.T) {
 				t.Fatal("expected restricted account setting to be rejected")
 			}
 		})
-		}
 	}
 	body := []byte(`{"data":{"username":"managed","loginMethod":"password","otpEnabled":false}}`)
 	if err := validateManagerCreatePayload(body); err != nil {
