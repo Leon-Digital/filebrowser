@@ -154,3 +154,85 @@ func TestValidateManagerGlobalPermissions(t *testing.T) {
 		t.Fatalf("deny-all global permissions should be allowed: %v", err)
 	}
 }
+
+func setUserManagerTestSources(t *testing.T) {
+	t.Helper()
+	previous := users.GetSourceConfig()
+	sources := map[string]users.SourceInfo{
+		"/nas-gemeinsam": {Path: "/nas-gemeinsam", Name: "Gemeinsam", DefaultUserScope: "/"},
+		"/nas-firma-tom": {Path: "/nas-firma-tom", Name: "Firma (Tom)", DefaultUserScope: "/"},
+		"/folder":        {Path: "/folder", Name: "folder", DefaultUserScope: "/"},
+	}
+	byName := map[string]users.SourceInfo{}
+	for _, source := range sources {
+		byName[source.Name] = source
+	}
+	users.SetSourceConfig(&users.SourceConfigProvider{
+		GetSourceByPath: func(path string) (users.SourceInfo, bool) {
+			source, ok := sources[path]
+			return source, ok
+		},
+		GetSourceByName: func(name string) (users.SourceInfo, bool) {
+			source, ok := byName[name]
+			return source, ok
+		},
+		GetAllSources: func() []users.SourceInfo {
+			return []users.SourceInfo{sources["/nas-gemeinsam"], sources["/nas-firma-tom"], sources["/folder"]}
+		},
+	})
+	t.Cleanup(func() { users.SetSourceConfig(previous) })
+}
+
+func TestValidateUserManagerScopes(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username:       "tom",
+			UserManager:    true,
+			ManagedSources: []string{"Gemeinsam", "Firma (Tom)"},
+		},
+		BackendScopes: []users.BackendScope{
+			{Path: "/nas-gemeinsam", Scope: "/band", Permissions: users.SourceFilePermissions{View: true, Download: true}},
+			{Path: "/nas-firma-tom", Scope: "/", Permissions: users.SourceFilePermissions{View: true, Download: true, Modify: true, Create: true, Delete: true}},
+		},
+	}
+	perms := &users.SourceFilePermissions{View: true, Download: true}
+	if err := validateUserManagerScopes(manager, []users.FrontendScope{{Name: "Gemeinsam", Scope: "/band/chor", Permissions: perms}}); err != nil {
+		t.Fatalf("valid narrower scope rejected: %v", err)
+	}
+
+	tests := []struct {
+		name  string
+		scope users.FrontendScope
+	}{
+		{"unassigned source", users.FrontendScope{Name: "not assigned", Scope: "/", Permissions: perms}},
+		{"outside own scope", users.FrontendScope{Name: "Gemeinsam", Scope: "/private", Permissions: perms}},
+		{"excess file permission", users.FrontendScope{Name: "Gemeinsam", Scope: "/band/chor", Permissions: &users.SourceFilePermissions{View: true, Download: true, Modify: true}}},
+		{"quota", users.FrontendScope{Name: "Gemeinsam", Scope: "/band/chor", Permissions: perms, Quota: &users.ScopeQuota{LimitBytes: 1024}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := validateUserManagerScopes(manager, []users.FrontendScope{tt.scope}); err == nil {
+				t.Fatal("expected scope assignment to be rejected")
+			}
+		})
+	}
+}
+
+func TestValidateUserManagerScopesAlwaysRejectsFolder(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username:       "tom",
+			UserManager:    true,
+			ManagedSources: []string{"folder"},
+		},
+		BackendScopes: []users.BackendScope{
+			{Path: "/folder", Scope: "/", Permissions: users.SourceFilePermissions{View: true, Download: true}},
+		},
+	}
+	perms := &users.SourceFilePermissions{View: true, Download: true}
+	if err := validateUserManagerScopes(manager, []users.FrontendScope{{Name: "folder", Scope: "/", Permissions: perms}}); err == nil {
+		t.Fatal("the test source /folder must never be assignable by a user manager")
+	}
+}
