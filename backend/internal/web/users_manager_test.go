@@ -378,3 +378,63 @@ func TestValidateUserManagerScopesRejectsDuplicateSources(t *testing.T) {
 		t.Fatal("a managed account must not receive duplicate scopes for one source")
 	}
 }
+
+
+func TestValidateManagerPatchRejectsPrivilegedAndBackendFields(t *testing.T) {
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "tom", UserManager: true,
+			Permissions: users.Permissions{Share: true},
+		},
+	}
+	target := &users.User{
+		FrontendUser: users.FrontendUser{Username: "managed", ManagedBy: "tom"},
+	}
+	for _, field := range []string{
+		"admin", "userManager", "managedBy", "managedSources",
+		"loginMethod", "otpEnabled", "passkeyCredentials", "pinnedItems",
+		"apiKeys", "tokens", "totpSecret", "totpNonce",
+		"effectiveToolAccess", "toolAccess", "sidebarLinks", "groups",
+		"lockPassword", "disableSettings", "showAdvancedProfile",
+	} {
+		t.Run("rejects_"+field, func(t *testing.T) {
+			req := &UserRequest{Which: []string{field}}
+			if err := validateManagerPatch(manager, target, req); err == nil {
+				t.Fatalf("expected manager patch field %q to be rejected", field)
+			}
+		})
+	}
+}
+
+func TestValidateManagerPatchAllowsOnlyDelegatedScopeAndShareChanges(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "tom", UserManager: true,
+			ManagedSources: []string{"Gemeinsam"},
+			Permissions: users.Permissions{Share: true},
+		},
+		BackendScopes: []users.BackendScope{{
+			Path: "/nas-gemeinsam", Scope: "/band",
+			Permissions: users.SourceFilePermissions{View: true, Download: true},
+		}},
+	}
+	target := &users.User{FrontendUser: users.FrontendUser{Username: "managed", ManagedBy: "tom"}}
+	perms := users.MarkSourceFilePermissionsConfigured(users.SourceFilePermissions{View: true})
+	scopeReq := &UserRequest{
+		Which: []string{"scopes"},
+		User: users.User{FrontendUser: users.FrontendUser{FrontendScopes: []users.FrontendScope{{
+			Name: "Gemeinsam", Scope: "/band/chor", Permissions: &perms,
+		}}}},
+	}
+	if err := validateManagerPatch(manager, target, scopeReq); err != nil {
+		t.Fatalf("narrower delegated scope should be allowed: %v", err)
+	}
+	shareReq := &UserRequest{
+		Which: []string{"permissions"},
+		User: users.User{FrontendUser: users.FrontendUser{Permissions: users.Permissions{Share: true}}},
+	}
+	if err := validateManagerPatch(manager, target, shareReq); err != nil {
+		t.Fatalf("share permission within manager's own grant should be allowed: %v", err)
+	}
+}
