@@ -107,6 +107,14 @@ func TestWithAdminHelper(t *testing.T) {
 			Permissions: users.Permissions{Admin: false}, // Non-admin user
 		},
 	}
+	userManager := &users.User{
+		ID: 3,
+		FrontendUser: users.FrontendUser{
+			Username:   "tom",
+			UserManager: true,
+			Permissions: users.Permissions{Admin: false},
+		},
+	}
 	// Save the users to the mock database
 	if err := state.CreateUser(adminUser, ""); err != nil {
 		t.Fatal("failed to create admin user:", err)
@@ -123,6 +131,14 @@ func TestWithAdminHelper(t *testing.T) {
 	if err := state.UpdateUser(nonAdminUser, "", "permissions"); err != nil {
 		t.Fatal("failed to set non-admin permissions:", err)
 	}
+	if err := state.CreateUser(userManager, ""); err != nil {
+		t.Fatal("failed to create user manager:", err)
+	}
+	userManager.UserManager = true
+	userManager.Permissions = users.Permissions{Admin: false}
+	if err := state.UpdateUser(userManager, "", "userManager", "permissions"); err != nil {
+		t.Fatal("failed to set user-manager role:", err)
+	}
 	// Test cases for different scenarios
 	testCases := []struct {
 		name               string
@@ -138,6 +154,11 @@ func TestWithAdminHelper(t *testing.T) {
 			name:               "Non-admin access forbidden",
 			expectedStatusCode: http.StatusForbidden, // Non-admin should be forbidden
 			user:               nonAdminUser,
+		},
+		{
+			name:               "User-manager access forbidden",
+			expectedStatusCode: http.StatusForbidden, // User managers are not global admins
+			user:               userManager,
 		},
 	}
 
