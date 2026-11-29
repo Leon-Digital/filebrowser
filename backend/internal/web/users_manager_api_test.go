@@ -219,3 +219,33 @@ func TestUserManagerAPIHandlerCannotPatchUnassignedAccount(t *testing.T) {
 		t.Fatalf("unassigned account patch status=%d err=%v want 403", status, err)
 	}
 }
+
+
+func TestUserManagerAPIHandlerPasswordResetRequiresChange(t *testing.T) {
+	setupTestEnv(t)
+	manager := createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "tom", LoginMethod: users.LoginMethodPassword, UserManager: true,
+		},
+	}, "manager-password")
+	createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{Username: "managed"},
+	}, "old-managed-password")
+
+	body := []byte(`{"which":["password"],"data":{"password":"Reset-managed-2026!"}}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/users?username=managed", bytes.NewReader(body))
+	req.Header.Set("X-Password", "manager-password")
+	rec := httptest.NewRecorder()
+	status, err := userPatchHandler(rec, req, &Context{User: manager})
+	if status != http.StatusNoContent || err != nil {
+		t.Fatalf("password reset status=%d err=%v want 204", status, err)
+	}
+
+	updated, err := state.GetUserByUsername("managed")
+	if err != nil {
+		t.Fatalf("reload managed account: %v", err)
+	}
+	if !updated.RequirePasswordChange {
+		t.Fatal("manager-issued password reset must require a password change at next login")
+	}
+}
