@@ -71,6 +71,10 @@ func validateManagerCreatePayload(body []byte) error {
 	if err := json.Unmarshal(envelope.Data, &fields); err != nil {
 		return err
 	}
+	normalizedFields := make(map[string]json.RawMessage, len(fields))
+	for key, value := range fields {
+		normalizedFields[strings.ToLower(key)] = value
+	}
 	blocked := map[string]bool{
 		"id": true, "version": true, "perm": true,
 		"backendscopes": true, "backendsourcepermissions": true, "sourcepermissions": true,
@@ -78,12 +82,12 @@ func validateManagerCreatePayload(body []byte) error {
 		"passkeycredentials": true, "pinneditems": true,
 		"usermanager": true, "managedby": true, "managedsources": true,
 	}
-	for key := range fields {
-		if blocked[strings.ToLower(key)] {
+	for key := range normalizedFields {
+		if blocked[key] {
 			return fmt.Errorf("user managers cannot submit protected field %q", key)
 		}
 	}
-	if raw, ok := fields["otpEnabled"]; ok {
+	if raw, ok := normalizedFields["otpenabled"]; ok {
 		var enabled bool
 		if err := json.Unmarshal(raw, &enabled); err != nil {
 			return fmt.Errorf("invalid otpEnabled value")
@@ -92,7 +96,7 @@ func validateManagerCreatePayload(body []byte) error {
 			return fmt.Errorf("user managers cannot configure OTP")
 		}
 	}
-	if raw, ok := fields["loginMethod"]; ok {
+	if raw, ok := normalizedFields["loginmethod"]; ok {
 		var method string
 		if err := json.Unmarshal(raw, &method); err != nil {
 			return fmt.Errorf("invalid loginMethod value")
