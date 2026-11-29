@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"reflect"
 	"sort"
 	"strings"
@@ -28,6 +29,156 @@ import (
 type UserRequest struct {
 	Which []string   `json:"which"`
 	User  users.User `json:"data"`
+}
+
+// canManageUsers is intentionally separate from global administrator permission.
+func canManageUsers(actor *users.User) bool {
+	return actor != nil && (actor.Permissions.Admin || actor.UserManager)
+}
+
+func userManagerOwnsTarget(actor, target *users.User) bool {
+	return actor != nil && target != nil && actor.UserManager &&
+		target.ID != actor.ID && !target.Permissions.Admin && !target.UserManager &&
+		target.ManagedBy == actor.Username
+}
+
+func scopePathWithin(parent, child string) bool {
+	clean := func(value string) (string, bool) {
+		if strings.ContainsRune(value, '\\') || strings.ContainsRune(value, 0) {
+			return "", false
+		}
+		for _, part := range strings.Split(value, "/") {
+			if part == ".." {
+				return "", false
+			}
+		}
+		if value == "" {
+			value = "/"
+		}
+		return path.Clean("/" + strings.TrimPrefix(value, "/")), true
+	}
+	p, ok := clean(parent)
+	if !ok {
+		return false
+	}
+	c, ok := clean(child)
+	if !ok {
+		return false
+	}
+	return p == "/" || c == p || strings.HasPrefix(c, p+"/")
+}
+
+// validateUserManagerScopes restricts a manager to explicitly delegated sources and
+// to the same or narrower paths and file permissions the manager already has.
+func validateUserManagerScopes(manager *users.User, requested []users.FrontendScope) error {
+	if manager == nil || len(requested) == 0 {
+		return fmt.Errorf("at least one explicitly assigned source scope is required")
+	}
+	backend, err := users.APIScopesToBackend(requested)
+	if err != nil {
+		return err
+	}
+	if len(backend) != len(requested) {
+		return fmt.Errorf("one or more requested sources could not be resolved")
+	}
+	allowed := make(map[string]users.BackendScope, len(manager.ManagedSources))
+	for _, sourceName := range manager.ManagedSources {
+		source, ok := users.ResolveSourceKey(sourceName)
+		if !ok {
+			continue
+		}
+		for _, ownScope := range manager.BackendScopes {
+			if ownScope.Path == source.Path {
+				allowed[source.Path] = ownScope
+				break
+			}
+		}
+	}
+	for _, requestedScope := range backend {
+		ownScope, ok := allowed[requestedScope.Path]
+		if !ok {
+			return fmt.Errorf("source is outside the manager's delegated source list")
+		}
+		if !scopePathWithin(ownScope.Scope, requestedScope.Scope) {
+			return fmt.Errorf("requested scope is outside the manager's own scope")
+		}
+		if (requestedScope.Permissions.View && !ownScope.Permissions.View) ||
+			(requestedScope.Permissions.Download && !ownScope.Permissions.Download) ||
+			(requestedScope.Permissions.Modify && !ownScope.Permissions.Modify) ||
+			(requestedScope.Permissions.Create && !ownScope.Permissions.Create) ||
+			(requestedScope.Permissions.Delete && !ownScope.Permissions.Delete) {
+			return fmt.Errorf("requested file permissions exceed the manager's own permissions")
+		}
+	}
+	return nil
+}
+
+func validateManagerGlobalPermissions(actor *users.User, requested users.Permissions) error {
+	if requested.Admin || requested.Api || requested.Realtime {
+		return fmt.Errorf("user managers cannot grant administrator, API, or realtime privileges")
+	}
+	if requested.Share && !actor.Permissions.Share {
+		return fmt.Errorf("user manager cannot grant share permission they do not have")
+	}
+	return nil
+}
+
+func validateManagerCreate(actor *users.User, user *users.User) error {
+	if user.UserManager || user.ManagedBy != "" || len(user.ManagedSources) != 0 {
+		return fmt.Errorf("user managers cannot assign management roles or ownership")
+	}
+	if err := validateManagerGlobalPermissions(actor, user.Permissions); err != nil {
+		return err
+	}
+	if err := validateUserManagerScopes(actor, user.FrontendScopes); err != nil {
+		return err
+	}
+	share := user.Permissions.Share && actor.Permissions.Share
+	user.Permissions = users.MarkPermissionsConfigured(users.Permissions{Share: share})
+	user.UserManager = false
+	user.ManagedBy = actor.Username
+	user.ManagedSources = nil
+	return nil
+}
+
+func validateManagerPatch(actor, target *users.User, req *UserRequest) error {
+	allowed := map[string]bool{
+		"password": true, "otpEnabled": true, "requirePasswordChange": true,
+		"locale": true, "darkMode": true, "viewMode": true, "preview": true,
+		"sorting": true, "dateFormat": true, "gallerySize": true, "themeColor": true,
+		"singleClick": true, "stickySidebar": true, "showHidden": true, "hideFileExt": true,
+		"quickDownload": true, "fileLoading": true, "disableViewingExt": true,
+		"disablePreviewExt": true, "customTheme": true, "showCopyPath": true,
+		"showTypeColumn": true, "showCreationDateColumn": true, "hideFilesInTree": true,
+		"deleteAfterArchive": true, "preferEditorForMarkdown": true,
+	}
+	for _, field := range req.Which {
+		if field == "scopes" || field == "permissions" {
+			continue
+		}
+		if !allowed[strings.TrimSpace(field)] {
+			return fmt.Errorf("user manager is not allowed to change field %q", field)
+		}
+	}
+	if target.Username == "dirk.mueller" {
+		for _, field := range req.Which {
+			if field == "scopes" || field == "permissions" {
+				return fmt.Errorf("the Firma (Tom) read-only access policy for dirk.mueller is locked")
+			}
+		}
+	} else {
+		if state.FieldListIncludes(req.Which, "scopes") {
+			if err := validateUserManagerScopes(actor, req.User.FrontendScopes); err != nil {
+				return err
+			}
+		}
+		if state.FieldListIncludes(req.Which, "permissions") {
+			if err := validateManagerGlobalPermissions(actor, req.User.Permissions); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // userGetHandler lists users or returns one user by username. Numeric user IDs are not accepted.
