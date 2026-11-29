@@ -469,11 +469,17 @@ export default {
     passwordAvailable: () => globalVars.passwordAvailable,
     globalVars: () => globalVars,
     allSourceOptions() {
+      const delegatedSources = new Set(
+        Array.isArray(this.stateUser.managedSources) ? this.stateUser.managedSources : []
+      );
       return (this.sourceList || [])
-        .filter((source) => !(
-          this.user.userManager
-          && (source.path === "/folder" || String(source.name || "").toLowerCase() === "folder")
-        ))
+        .filter((source) => {
+          if (!this.isUserManager) return true;
+          if (source.path === "/folder" || String(source.name || "").toLowerCase() === "folder") {
+            return false;
+          }
+          return delegatedSources.has(source.name);
+        })
         .map((source) => ({
           value: source.name,
           label: source.name,
