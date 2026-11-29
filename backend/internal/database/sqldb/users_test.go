@@ -90,6 +90,7 @@ func TestUserDataRoundTrip_profileSettingsOverlay(t *testing.T) {
 	}
 
 	original := &users.User{
+		ID: 42,
 		FrontendUser: users.FrontendUser{
 			Username:       "legacy-v5",
 			LoginMethod:    users.LoginMethodPassword,
