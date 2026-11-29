@@ -29,6 +29,9 @@ type UserData struct {
 	Settings                 json.RawMessage                        `json:"settings,omitempty"`
 	BackendSourcePermissions map[string]users.SourceFilePermissions `json:"backendSourcePermissions,omitempty"`
 	Share                    bool                                   `json:"share,omitempty"`
+	UserManager              bool                                   `json:"userManager,omitempty"`
+	ManagedBy                string                                 `json:"managedBy,omitempty"`
+	ManagedSources           []string                               `json:"managedSources,omitempty"`
 	// FilePermissions is read only for v3 users pending startup migration to v4.
 	FilePermissions *users.Permissions `json:"filePermissions,omitempty"`
 }
@@ -101,6 +104,9 @@ func finishUserLoad(user *users.User, userDataJSON []byte) error {
 	user.ShowFirstLogin = userData.ShowFirstLogin
 	user.PinnedItems = userData.PinnedItems
 	user.BackendSourcePermissions = userData.BackendSourcePermissions
+	user.UserManager = userData.UserManager
+	user.ManagedBy = userData.ManagedBy
+	user.ManagedSources = append([]string(nil), userData.ManagedSources...)
 	if len(userData.Profile) > 0 {
 		if err := settings.ApplyProfileToUser(user, userData.Profile); err != nil {
 			return fmt.Errorf("apply user profile: %w", err)
@@ -165,6 +171,9 @@ func userDataForPersist(user *users.User) UserData {
 		Settings:                 settingsJSON,
 		BackendSourcePermissions: user.BackendSourcePermissions,
 		Share:                    user.Permissions.Share,
+		UserManager:              user.UserManager,
+		ManagedBy:                user.ManagedBy,
+		ManagedSources:           append([]string(nil), user.ManagedSources...),
 	}
 }
 
