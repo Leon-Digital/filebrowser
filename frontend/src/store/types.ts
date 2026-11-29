@@ -208,6 +208,9 @@ export interface UserObject {
   };
   loginType: string;
   username: string;
+  userManager?: boolean;
+  managedBy?: string;
+  managedSources?: string[];
   quickDownloadEnabled: boolean;
   gallerySize: number;
   singleClick: boolean;
