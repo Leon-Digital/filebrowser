@@ -147,6 +147,9 @@ func validateUserManagerScopes(manager *users.User, requested []users.FrontendSc
 	// rejects traversal syntax even when normalization would land back inside
 	// the delegated directory.
 	for _, scope := range requested {
+		if scope.Permissions == nil {
+			return fmt.Errorf("explicit per-source permissions are required")
+		}
 		if strings.ContainsRune(scope.Scope, '\\') || strings.ContainsRune(scope.Scope, 0) {
 			return fmt.Errorf("requested scope contains an invalid path character")
 		}
@@ -219,6 +222,16 @@ func validateUserManagerScopes(manager *users.User, requested []users.FrontendSc
 	return nil
 }
 
+func markManagerScopePermissionsConfigured(scopes []users.FrontendScope) {
+	for i := range scopes {
+		if scopes[i].Permissions == nil {
+			continue
+		}
+		perms := users.MarkSourceFilePermissionsConfigured(*scopes[i].Permissions)
+		scopes[i].Permissions = &perms
+	}
+}
+
 func validateManagerGlobalPermissions(actor *users.User, requested users.Permissions) error {
 	if requested.Admin || requested.Api || requested.Realtime {
 		return fmt.Errorf("user managers cannot grant administrator, API, or realtime privileges")
@@ -251,6 +264,7 @@ func validateManagerCreate(actor *users.User, user *users.User) error {
 	if err := validateUserManagerScopes(actor, user.FrontendScopes); err != nil {
 		return err
 	}
+	markManagerScopePermissionsConfigured(user.FrontendScopes)
 	share := user.Permissions.Share && actor.Permissions.Share
 	user.Permissions = users.MarkPermissionsConfigured(users.Permissions{Share: share})
 	user.LoginMethod = users.LoginMethodPassword
@@ -323,6 +337,7 @@ func validateManagerPatch(actor, target *users.User, req *UserRequest) error {
 			if err := validateUserManagerScopes(actor, req.User.FrontendScopes); err != nil {
 				return err
 			}
+			markManagerScopePermissionsConfigured(req.User.FrontendScopes)
 		}
 		if state.FieldListIncludes(req.Which, "permissions") {
 			if err := validateManagerGlobalPermissions(actor, req.User.Permissions); err != nil {
