@@ -60,6 +60,7 @@ Add a distinct, server-enforced user-management capability to FileBrowser Quantu
 9. Manager ownership and role survive SQL persistence/reload; legacy accounts load safely.
 10. Audit records identify the actual manager actor.
 11. Manager-issued password resets force a password change at the next login.
+12. Manager-created accounts do not inherit globally default-enabled sources outside the manager's delegated allowlist.
 
 ## Deployment boundary
 
