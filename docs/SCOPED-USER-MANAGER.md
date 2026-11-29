@@ -23,7 +23,7 @@ Add a distinct, server-enforced user-management capability to FileBrowser Quantu
 - Every requested scope must be a descendant of a scope the manager himself can access. Path traversal, sibling paths, unknown sources, and unassigned sources are rejected server-side.
 - File permissions granted to a managed account may not exceed the manager's own effective permissions for that source.
 - The test source `/folder` is not eligible for management.
-- Initial intended source allowlist for Tom: `/nas-gemeinsam` and `/nas-firma-tom`. This is a proposed initial configuration only; it must be confirmed against the current source inventory before activation. `/nas-tom` is not included because it was not mounted in the Quantum pilot inventory.
+- Initial intended source allowlist for Tom: `/nas-gemeinsam` and `/nas-firma-tom`. This is a proposed initial configuration only; it must be confirmed against the actual user scopes and source configuration before activation. Current read-only container details show bind mounts `/nas-dirk`, `/nas-gemeinsam`, `/nas-firma-tom`, `/nas-tom`, and `/folder`; a separate structure diagnostic omitted `/nas-tom`, so the inventory is inconsistent. `/nas-tom` remains excluded from the manager allowlist until this discrepancy is reconciled. A bind mount alone does not grant management authority.
 - The special account `dirk.mueller` retains its existing access policy: only `Firma (Tom)`, view and download enabled, modify/create/delete disabled. Tom may administer its account/password but may not widen its source scope or file permissions. Tom may not delete this exception account.
 
 ## Global account privileges for manager-created accounts
