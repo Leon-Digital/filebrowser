@@ -26,10 +26,10 @@ func configureHTTPRouter(router, api, publicRoutes, publicApi *http.ServeMux) {
 	// User Routes - /api/users/ (with public routes)
 	// ========================================
 	api.HandleFunc("GET /users", withUser(userGetHandler))
-	api.HandleFunc("POST /users", withSelfOrAdmin(usersPostHandler))
+	api.HandleFunc("POST /users", withUser(usersPostHandler))
 	api.HandleFunc("PATCH /users", withUser(userPatchHandler))
 	api.HandleFunc("PATCH /users/pinned-items", withUser(userPatchPinnedItemsHandler))
-	api.HandleFunc("DELETE /users", withSelfOrAdmin(userDeleteHandler))
+	api.HandleFunc("DELETE /users", withUser(userDeleteHandler))
 	publicApi.HandleFunc("GET /users", withUser(userGetHandler))
 
 	// ========================================
