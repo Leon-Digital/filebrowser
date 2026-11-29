@@ -264,6 +264,14 @@ func validateManagerCreate(actor *users.User, user *users.User) error {
 	if err := validateUserManagerScopes(actor, user.FrontendScopes); err != nil {
 		return err
 	}
+	requestedBackendScopes, err := users.APIScopesToBackend(user.FrontendScopes)
+	if err != nil {
+		return err
+	}
+	// The generic create pipeline merges globally default-enabled sources after
+	// this handler returns. Record every currently default-enabled source omitted
+	// by the manager so that pipeline cannot silently widen the new account.
+	user.DeclinedDefaultSources = settings.ComputeDeclinedDefaultSources(requestedBackendScopes)
 	markManagerScopePermissionsConfigured(user.FrontendScopes)
 	share := user.Permissions.Share && actor.Permissions.Share
 	user.Permissions = users.MarkPermissionsConfigured(users.Permissions{Share: share})
@@ -291,7 +299,6 @@ func validateManagerCreate(actor *users.User, user *users.User) error {
 	user.TOTPNonce = ""
 	user.PasskeyCredentials = nil
 	user.PinnedItems = nil
-	user.DeclinedDefaultSources = nil
 	user.EffectiveToolAccess = nil
 	user.SidebarLinks = nil
 	user.ToolAccess = nil
