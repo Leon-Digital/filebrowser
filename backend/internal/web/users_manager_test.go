@@ -12,14 +12,14 @@ func TestScopePathWithin(t *testing.T) {
 		name, parent, child string
 		want                bool
 	}{
-		{"same root", "/", "/"},
-		{"root contains child", "/", "/band"},
-		{"parent contains child", "/band", "/band/chor"},
-		{"same path", "/band", "/band"},
-		{"sibling rejected", "/band", "/chor"},
-		{"prefix sibling rejected", "/band", "/band-old"},
-		{"traversal rejected", "/band", "/band/../private"},
-		{"backslash rejected", "/band", "/band\\private"},
+		{"same root", "/", "/", true},
+		{"root contains child", "/", "/band", true},
+		{"parent contains child", "/band", "/band/chor", true},
+		{"same path", "/band", "/band", true},
+		{"sibling rejected", "/band", "/chor", false},
+		{"prefix sibling rejected", "/band", "/band-old", false},
+		{"traversal rejected", "/band", "/band/../private", false},
+		{"backslash rejected", "/band", "/band\\private", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
