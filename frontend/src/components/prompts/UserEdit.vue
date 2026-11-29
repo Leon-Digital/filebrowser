@@ -684,7 +684,20 @@ export default {
         realtime: false,
       };
     },
-    defaultSourceFilePermissions() {
+    defaultSourceFilePermissions(sourceName = "") {
+      if (this.isUserManager) {
+        const ownScope = (this.stateUser.scopes || []).find((scope) => scope.name === sourceName);
+        const ownPermissions = ownScope?.permissions || {};
+        // Start with read-only access and never offer more than the manager
+        // personally has for this source. Additional rights require an explicit choice.
+        return {
+          view: !!ownPermissions.view,
+          download: !!ownPermissions.download,
+          modify: false,
+          create: false,
+          delete: false,
+        };
+      }
       if (this.sourceFilePermissionDefaults) {
         return { ...this.sourceFilePermissionDefaults };
       }
@@ -698,6 +711,18 @@ export default {
     },
     async loadSourceFilePermissionDefaults() {
       if (this.sourceFilePermissionDefaults) {
+        return;
+      }
+      if (!this.stateUser.permissions?.admin) {
+        // Non-admins must not fetch global source defaults. Managers derive a
+        // conservative per-source starting point from their own permissions.
+        this.sourceFilePermissionDefaults = {
+          view: true,
+          download: true,
+          modify: false,
+          create: false,
+          delete: false,
+        };
         return;
       }
       try {
@@ -738,10 +763,10 @@ export default {
     sourcePermissionsFor(sourceName) {
       const scope = this.selectedSources.find((entry) => entry.name === sourceName);
       if (!scope) {
-        return this.defaultSourceFilePermissions();
+        return this.defaultSourceFilePermissions(sourceName);
       }
       if (!scope.permissions) {
-        scope.permissions = { ...this.defaultSourceFilePermissions() };
+        scope.permissions = { ...this.defaultSourceFilePermissions(sourceName) };
       }
       return scope.permissions;
     },
