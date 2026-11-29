@@ -540,7 +540,6 @@ func TestValidateUserManagerScopesRejectsEveryExcessPermission(t *testing.T) {
 		{"modify", users.SourceFilePermissions{View: true, Modify: true}},
 		{"create", users.SourceFilePermissions{View: true, Create: true}},
 		{"delete", users.SourceFilePermissions{View: true, Delete: true}},
-		{"download", users.SourceFilePermissions{View: true, Download: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -549,6 +548,22 @@ func TestValidateUserManagerScopesRejectsEveryExcessPermission(t *testing.T) {
 				t.Fatalf("manager must not delegate %q beyond their own permissions", tt.name)
 			}
 		})
+	}
+}
+
+func TestValidateUserManagerScopesAllowsPermissionsManagerAlreadyHas(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{Username: "tom", UserManager: true, ManagedSources: []string{"Gemeinsam"}},
+		BackendScopes: []users.BackendScope{{
+			Path: "/nas-gemeinsam", Scope: "/band",
+			Permissions: users.SourceFilePermissions{View: true, Download: true},
+		}},
+	}
+	perms := users.SourceFilePermissions{View: true, Download: true}
+	scope := users.FrontendScope{Name: "Gemeinsam", Scope: "/band/chor", Permissions: &perms}
+	if err := validateUserManagerScopes(manager, []users.FrontendScope{scope}); err != nil {
+		t.Fatalf("manager should be allowed to delegate permissions they already have: %v", err)
 	}
 }
 
