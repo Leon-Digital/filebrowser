@@ -174,10 +174,10 @@ func TestUserManagerMetadataRoundTrip(t *testing.T) {
 			Username:       "tom",
 			LoginMethod:    users.LoginMethodPassword,
 			UserManager:    true,
+			ManagedBy:      "dirk",
 			ManagedSources: []string{"Gemeinsam", "Firma (Tom)"},
 		},
-		ManagedBy: "dirk",
-		Version:   users.ProfileStorageVersion,
+		Version: users.ProfileStorageVersion,
 	}
 	if err = store.CreateUser(original); err != nil {
 		t.Fatal(err)
