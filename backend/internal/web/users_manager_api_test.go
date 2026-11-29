@@ -229,7 +229,7 @@ func TestUserManagerAPIHandlerPasswordResetRequiresChange(t *testing.T) {
 		},
 	}, "manager-password")
 	createManagerAPITestUser(t, &users.User{
-		FrontendUser: users.FrontendUser{Username: "managed"},
+		FrontendUser: users.FrontendUser{Username: "managed", ManagedBy: "tom"},
 	}, "old-managed-password")
 
 	body := []byte(`{"which":["password"],"data":{"password":"Reset-managed-2026!"}}`)
