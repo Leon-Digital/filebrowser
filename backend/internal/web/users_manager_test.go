@@ -145,6 +145,11 @@ func TestValidateManagerGlobalPermissions(t *testing.T) {
 		{Api: true},
 		{Realtime: true},
 		{Share: true},
+		{View: true},
+		{Download: true},
+		{Modify: true},
+		{Create: true},
+		{Delete: true},
 	} {
 		if err := validateManagerGlobalPermissions(manager, p); err == nil {
 			t.Fatalf("expected privileged permissions %+v to be rejected", p)
