@@ -142,7 +142,7 @@
                 :permissions="sourcePermissionsFor(source.name)"
                 @changed="(key, value) => onSourcePermissionChange(source.name, key, value)"
               />
-              <div class="scope-quota-block">
+              <div v-if="stateUser.permissions.admin" class="scope-quota-block">
                 <ToggleSwitch
                   class="item"
                   :model-value="scopeQuotaEnabled(source)"
@@ -465,10 +465,15 @@ export default {
     passwordAvailable: () => globalVars.passwordAvailable,
     globalVars: () => globalVars,
     allSourceOptions() {
-      return (this.sourceList || []).map((source) => ({
-        value: source.name,
-        label: source.name,
-      }));
+      return (this.sourceList || [])
+        .filter((source) => !(
+          this.user.userManager
+          && (source.path === "/folder" || String(source.name || "").toLowerCase() === "folder")
+        ))
+        .map((source) => ({
+          value: source.name,
+          label: source.name,
+        }));
     },
     selectedSourceNames: {
       get() {
@@ -1300,7 +1305,7 @@ export default {
           scopes: scopesToSend,
         };
         delete payload.sourcePermissions;
-        if (!this.stateUser.permissions?.admin) {
+        if (!state.user.permissions?.admin) {
           // A manager-created account must not inherit backend-only fields or
           // manager ownership metadata from the manager's own session object.
           for (const field of [
