@@ -291,6 +291,15 @@ func validateManagerPatch(actor, target *users.User, req *UserRequest) error {
 			return fmt.Errorf("user manager is not allowed to change field %q", field)
 		}
 	}
+	if state.FieldListIncludes(req.Which, "password") {
+		// Every manager-issued password reset must require a change at next login.
+		req.User.RequirePasswordChange = true
+		if !state.FieldListIncludes(req.Which, "requirePasswordChange") {
+			req.Which = append(req.Which, "requirePasswordChange")
+		}
+	} else if state.FieldListIncludes(req.Which, "requirePasswordChange") && !req.User.RequirePasswordChange {
+		return fmt.Errorf("user managers cannot remove a required password change")
+	}
 	if target.Username == "dirk.mueller" {
 		for _, field := range req.Which {
 			if field == "scopes" || field == "permissions" {
