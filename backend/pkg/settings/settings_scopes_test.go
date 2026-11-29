@@ -33,3 +33,30 @@ func TestComputeDeclinedDefaultSources(t *testing.T) {
 		t.Fatalf("ComputeDeclinedDefaultSources() = %#v", declined)
 	}
 }
+
+func TestApplyUserDefaultsKeepsExplicitlyDeclinedDefaultSources(t *testing.T) {
+	saved := settings.Config
+	defer func() { settings.Config = saved }()
+
+	settings.Config = settings.Settings{
+		Server: settings.Server{
+			Sources: []*settings.Source{
+				{Path: "/pathA", Name: "a", Config: settings.SourceConfig{DefaultEnabled: true, DefaultUserScope: "/a"}},
+				{Path: "/pathB", Name: "b", Config: settings.SourceConfig{DefaultEnabled: true, DefaultUserScope: "/b"}},
+			},
+		},
+	}
+	u := &users.User{
+		FrontendUser: users.FrontendUser{Username: "managed-user"},
+		BackendScopes: []users.BackendScope{
+			{Path: "/pathA", Scope: "/a", Permissions: users.SourceFilePermissions{View: true, Download: true}},
+		},
+		DeclinedDefaultSources: []string{"/pathB"},
+	}
+
+	settings.ApplyUserDefaultsFromKeepingAccountPermissions(u, settings.UserDefaults{})
+
+	if len(u.BackendScopes) != 1 || u.BackendScopes[0].Path != "/pathA" {
+		t.Fatalf("explicitly declined default source was re-added: %#v", u.BackendScopes)
+	}
+}
