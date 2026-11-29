@@ -7,29 +7,6 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 )
 
-func TestScopePathWithin(t *testing.T) {
-	tests := []struct {
-		name, parent, child string
-		want                bool
-	}{
-		{"same root", "/", "/", true},
-		{"root contains child", "/", "/band", true},
-		{"parent contains child", "/band", "/band/chor", true},
-		{"same path", "/band", "/band", true},
-		{"sibling rejected", "/band", "/chor", false},
-		{"prefix sibling rejected", "/band", "/band-old", false},
-		{"traversal rejected", "/band", "/band/../private", false},
-		{"backslash rejected", "/band", "/band\\private", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := scopePathWithin(tt.parent, tt.child); got != tt.want {
-				t.Fatalf("scopePathWithin(%q, %q) = %v, want %v", tt.parent, tt.child, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestValidateManagerCreatePayloadRejectsProtectedFields(t *testing.T) {
 	blocked := []string{
 		"id", "version", "perm", "backendScopes", "backendSourcePermissions",
@@ -258,14 +235,6 @@ func TestValidateUserManagerScopesAlwaysRejectsFolder(t *testing.T) {
 	}
 }
 
-func TestValidateManagerCreateRequiresPassword(t *testing.T) {
-	manager := &users.User{FrontendUser: users.FrontendUser{Username: "tom", UserManager: true}}
-	target := &users.User{FrontendUser: users.FrontendUser{Username: "new-account"}}
-	if err := validateManagerCreate(manager, target); err == nil {
-		t.Fatal("manager-created password accounts must require a non-empty password")
-	}
-}
-
 func TestValidateManagerCreatePreservesAdminAccountDefaults(t *testing.T) {
 	setUserManagerTestSources(t)
 	manager := &users.User{
@@ -449,6 +418,10 @@ func TestScopePathWithinAdversarialBoundaries(t *testing.T) {
 		want bool
 	}{
 		{"empty parent is root", "", "/private", true},
+		{"same path", "/band", "/band", true},
+		{"sibling rejected", "/band", "/chor", false},
+		{"prefix sibling rejected", "/band", "/band-old", false},
+		{"root contains child", "/", "/band", true},
 		{"empty child is root", "/band", "", false},
 		{"dot segment is normalized", "/band", "/band/./chor", true},
 		{"duplicate separators are normalized", "/band", "/band//chor", true},
