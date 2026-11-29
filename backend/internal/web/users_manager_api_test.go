@@ -155,3 +155,46 @@ func TestUserManagerAPIHandlersCanUpdateAndDeleteOwnedAccount(t *testing.T) {
 		t.Fatal("managed account still exists after successful deletion")
 	}
 }
+
+
+func TestUserManagerAPIHandlerCreatesOwnedAccountWithForcedPasswordChange(t *testing.T) {
+	setupTestEnv(t)
+	setUserManagerTestSources(t)
+	manager := createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "tom", LoginMethod: users.LoginMethodPassword, UserManager: true,
+			ManagedSources: []string{"Gemeinsam"},
+		},
+		BackendScopes: []users.BackendScope{{
+			Path: "/nas-gemeinsam", Scope: "/band",
+			Permissions: users.SourceFilePermissions{View: true, Download: true},
+		}},
+	}, "manager-password")
+
+	body := []byte(`{"data":{"username":"created-by-tom","password":"initial-password","loginMethod":"password","scopes":[{"name":"Gemeinsam","scope":"/band/chor","permissions":{"view":true,"download":true}}]}}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewReader(body))
+	req.Header.Set("X-Password", "manager-password")
+	rec := httptest.NewRecorder()
+	status, err := usersPostHandler(rec, req, &Context{User: manager})
+	if status != http.StatusCreated || err != nil {
+		t.Fatalf("create status=%d err=%v want 201", status, err)
+	}
+
+	created, err := state.GetUserByUsername("created-by-tom")
+	if err != nil {
+		t.Fatalf("load created account: %v", err)
+	}
+	if created.ManagedBy != "tom" {
+		t.Fatalf("ManagedBy=%q want tom", created.ManagedBy)
+	}
+	if created.LoginMethod != users.LoginMethodPassword || !created.RequirePasswordChange {
+		t.Fatalf("created account login=%q requirePasswordChange=%v; want password login and forced change",
+			created.LoginMethod, created.RequirePasswordChange)
+	}
+	if created.UserManager || created.Permissions.Admin || created.Permissions.Api || created.Permissions.Realtime {
+		t.Fatal("created account unexpectedly received elevated management or global permissions")
+	}
+	if len(created.BackendScopes) != 1 || created.BackendScopes[0].Path != "/nas-gemeinsam" || created.BackendScopes[0].Scope != "/band/chor" {
+		t.Fatalf("created account has unexpected backend scopes: %#v", created.BackendScopes)
+	}
+}
