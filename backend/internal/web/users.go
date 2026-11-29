@@ -81,6 +81,8 @@ func validateManagerCreatePayload(body []byte) error {
 		"tokens": true, "apikeys": true, "totpsecret": true, "totpnonce": true,
 		"passkeycredentials": true, "pinneditems": true,
 		"declineddefaultsources": true, "effectivetoolaccess": true,
+		"lockpassword": true, "disablesettings": true,
+		"disableupdatenotifications": true, "showadvancedprofile": true,
 		"usermanager": true, "managedby": true, "managedsources": true,
 	}
 	for key := range normalizedFields {
@@ -231,12 +233,6 @@ func validateManagerCreate(actor *users.User, user *users.User) error {
 	if strings.TrimSpace(user.Password) == "" {
 		return fmt.Errorf("a non-empty password is required for manager-created accounts")
 	}
-	if user.OtpEnabled || user.LockPassword {
-		return fmt.Errorf("user managers cannot configure OTP or lock passwords")
-	}
-	if user.DisableSettings || user.DisableUpdateNotifications || user.ShowAdvancedProfile {
-		return fmt.Errorf("user managers cannot configure advanced account controls")
-	}
 	if err := validateManagerGlobalPermissions(actor, user.Permissions); err != nil {
 		return err
 	}
@@ -247,11 +243,10 @@ func validateManagerCreate(actor *users.User, user *users.User) error {
 	user.Permissions = users.MarkPermissionsConfigured(users.Permissions{Share: share})
 	user.LoginMethod = users.LoginMethodPassword
 	user.OtpEnabled = false
-	user.LockPassword = false
+	// Keep server-prefilled account defaults (lockPassword, disableSettings,
+	// disableUpdateNotifications, showAdvancedProfile) intact. The raw request
+	// validator rejects manager-supplied overrides for these fields.
 	user.RequirePasswordChange = true
-	user.DisableSettings = false
-	user.DisableUpdateNotifications = false
-	user.ShowAdvancedProfile = false
 	user.UserManager = false
 	user.ManagedBy = actor.Username
 	user.ManagedSources = nil
