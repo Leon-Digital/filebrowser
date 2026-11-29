@@ -348,3 +348,33 @@ func TestValidateManagerPatchCannotDisableRequiredPasswordChange(t *testing.T) {
 		t.Fatalf("user managers should be able to require a password change: %v", err)
 	}
 }
+
+func TestValidateUserManagerScopesRejectsDuplicateSources(t *testing.T) {
+	setUserManagerTestSources(t)
+	perms := &users.SourceFilePermissions{View: true, Download: true}
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username:       "tom",
+			UserManager:    true,
+			ManagedSources: []string{"Gemeinsam"},
+		},
+		BackendScopes: []users.BackendScope{
+			{Path: "/nas-gemeinsam", Scope: "/band", Permissions: users.SourceFilePermissions{View: true, Download: true}},
+			{Path: "/nas-gemeinsam", Scope: "/", Permissions: users.SourceFilePermissions{View: true, Download: true, Modify: true}},
+		},
+	}
+	if err := validateUserManagerScopes(manager, []users.FrontendScope{{
+		Name: "Gemeinsam", Scope: "/band/chor", Permissions: perms,
+	}}); err == nil {
+		t.Fatal("manager with ambiguous duplicate source scopes must not delegate access")
+	}
+
+	manager.BackendScopes = manager.BackendScopes[:1]
+	requested := []users.FrontendScope{
+		{Name: "Gemeinsam", Scope: "/band/chor", Permissions: perms},
+		{Name: "Gemeinsam", Scope: "/band/other", Permissions: perms},
+	}
+	if err := validateUserManagerScopes(manager, requested); err == nil {
+		t.Fatal("a managed account must not receive duplicate scopes for one source")
+	}
+}
