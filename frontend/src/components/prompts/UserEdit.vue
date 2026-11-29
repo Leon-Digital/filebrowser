@@ -1300,6 +1300,17 @@ export default {
           scopes: scopesToSend,
         };
         delete payload.sourcePermissions;
+        if (!this.stateUser.permissions?.admin) {
+          // A manager-created account must not inherit backend-only fields or
+          // manager ownership metadata from the manager's own session object.
+          for (const field of [
+            "id", "version", "perm", "backendScopes", "backendSourcePermissions",
+            "tokens", "apiKeys", "totpSecret", "totpNonce", "passkeyCredentials",
+            "pinnedItems", "userManager", "managedBy", "managedSources",
+          ]) {
+            delete payload[field];
+          }
+        }
 
         if (this.isNew) {
           if (!this.canManageUsers) {
