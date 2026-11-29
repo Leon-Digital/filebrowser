@@ -116,3 +116,42 @@ func TestUserManagerAPIHandlersProtectExceptionAndUnassignedAccounts(t *testing.
 		})
 	}
 }
+
+
+func TestUserManagerAPIHandlersCanUpdateAndDeleteOwnedAccount(t *testing.T) {
+	setupTestEnv(t)
+	manager := createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "tom", LoginMethod: users.LoginMethodPassword, UserManager: true,
+		},
+	}, "manager-password")
+	createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{Username: "managed", ManagedBy: "tom"},
+	}, "managed-password")
+
+	body := []byte(`{"which":["locale"],"data":{"locale":"de"}}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/users?username=managed", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	status, err := userPatchHandler(rec, req, &Context{User: manager})
+	if status != http.StatusNoContent || err != nil {
+		t.Fatalf("update status=%d err=%v want 204", status, err)
+	}
+	updated, err := state.GetUserByUsername("managed")
+	if err != nil {
+		t.Fatalf("reload managed account: %v", err)
+	}
+	if updated.Locale != "de" {
+		t.Fatalf("locale=%q want de", updated.Locale)
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/users?username=managed", nil)
+	req.Header.Set("X-Password", "manager-password")
+	rec = httptest.NewRecorder()
+	status, err = userDeleteHandler(rec, req, &Context{User: manager})
+	if status != http.StatusOK || err != nil {
+		t.Fatalf("delete status=%d err=%v want 200", status, err)
+	}
+	if _, err := state.GetUserByUsername("managed"); err == nil {
+		t.Fatal("managed account still exists after successful deletion")
+	}
+}
