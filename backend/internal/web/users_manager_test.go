@@ -236,3 +236,64 @@ func TestValidateUserManagerScopesAlwaysRejectsFolder(t *testing.T) {
 		t.Fatal("the test source /folder must never be assignable by a user manager")
 	}
 }
+
+func TestValidateManagerCreateRequiresPassword(t *testing.T) {
+	manager := &users.User{FrontendUser: users.FrontendUser{Username: "tom", UserManager: true}}
+	target := &users.User{FrontendUser: users.FrontendUser{Username: "new-account"}}
+	if err := validateManagerCreate(manager, target); err == nil {
+		t.Fatal("manager-created password accounts must require a non-empty password")
+	}
+}
+
+func TestValidateManagerCreateRejectsAdvancedAccountControls(t *testing.T) {
+	for _, field := range []string{"disableSettings", "disableUpdateNotifications", "showAdvancedProfile"} {
+		t.Run(field, func(t *testing.T) {
+			manager := &users.User{FrontendUser: users.FrontendUser{Username: "tom", UserManager: true}}
+			target := &users.User{FrontendUser: users.FrontendUser{Username: "new-account", Password: "some-password"}}
+			switch field {
+			case "disableSettings":
+				target.DisableSettings = true
+			case "disableUpdateNotifications":
+				target.DisableUpdateNotifications = true
+			case "showAdvancedProfile":
+				target.ShowAdvancedProfile = true
+			}
+			if err := validateManagerCreate(manager, target); err == nil {
+				t.Fatalf("user managers must not set %s", field)
+			}
+		})
+	}
+}
+
+func TestValidateManagerCreateAppliesSafeAccountDefaults(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username:       "tom",
+			UserManager:    true,
+			ManagedSources: []string{"Gemeinsam"},
+		},
+		BackendScopes: []users.BackendScope{
+			{Path: "/nas-gemeinsam", Scope: "/band", Permissions: users.SourceFilePermissions{View: true, Download: true}},
+		},
+	}
+	target := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "new-account",
+			Password: "some-password",
+			Scopes: []users.FrontendScope{{
+				Name: "Gemeinsam", Scope: "/band/chor",
+				Permissions: &users.SourceFilePermissions{View: true, Download: true},
+			}},
+		},
+	}
+	if err := validateManagerCreate(manager, target); err != nil {
+		t.Fatalf("valid manager-created account rejected: %v", err)
+	}
+	if target.LoginMethod != users.LoginMethodPassword || !target.RequirePasswordChange {
+		t.Fatalf("expected password login and forced first-login password change, got login=%q requireChange=%v", target.LoginMethod, target.RequirePasswordChange)
+	}
+	if target.LockPassword || target.DisableSettings || target.DisableUpdateNotifications || target.ShowAdvancedProfile || target.OtpEnabled {
+		t.Fatal("manager-created account retained a restricted account-control setting")
+	}
+}
