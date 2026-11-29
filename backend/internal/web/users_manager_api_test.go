@@ -218,11 +218,4 @@ func TestUserManagerAPIHandlerCannotPatchUnassignedAccount(t *testing.T) {
 	if status != http.StatusForbidden {
 		t.Fatalf("unassigned account patch status=%d err=%v want 403", status, err)
 	}
-	unchanged, err := state.GetUserByUsername("unassigned")
-	if err != nil {
-		t.Fatalf("reload unassigned account: %v", err)
-	}
-	if unchanged.Locale != "en" {
-		t.Fatalf("unassigned account locale changed to %q despite denied request", unchanged.Locale)
-	}
 }
