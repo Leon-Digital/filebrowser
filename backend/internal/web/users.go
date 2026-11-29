@@ -220,7 +220,7 @@ func userGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, er
 		if err != nil {
 			return http.StatusInternalServerError, err
 		}
-		if !d.User.Permissions.Admin && userValue.Username != d.User.Username {
+		if !d.User.Permissions.Admin && userValue.Username != d.User.Username && !userManagerOwnsTarget(d.User, &userValue) {
 			return http.StatusForbidden, nil
 		}
 		userValue = PrepForFrontend(userValue)
@@ -244,13 +244,15 @@ func userGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, er
 	})
 
 	if !d.User.Permissions.Admin {
-		var selfOnly []users.FrontendUser
+		var visible []users.FrontendUser
 		for _, fe := range userListFE {
-			if fe.Username == d.User.Username {
-				selfOnly = append(selfOnly, fe)
+			if d.User.UserManager && fe.ManagedBy == d.User.Username {
+				visible = append(visible, fe)
+			} else if !d.User.UserManager && fe.Username == d.User.Username {
+				visible = append(visible, fe)
 			}
 		}
-		userListFE = selfOnly
+		userListFE = visible
 	}
 	return RenderJSON(w, r, userListFE)
 }
@@ -286,7 +288,12 @@ func userDeleteHandler(w http.ResponseWriter, r *http.Request, d *Context) (int,
 	}
 
 	if !d.User.Permissions.Admin {
-		return http.StatusForbidden, fmt.Errorf("cannot delete users without admin permissions")
+		if !userManagerOwnsTarget(d.User, &uVal) {
+			return http.StatusForbidden, fmt.Errorf("user manager may only delete accounts assigned to them")
+		}
+		if uVal.Username == "dirk.mueller" {
+			return http.StatusForbidden, fmt.Errorf("the dirk.mueller exception grants edit access, not deletion")
+		}
 	}
 
 	status, err := verifyActorPasswordForUserActions(r, d)
@@ -317,7 +324,7 @@ func userDeleteHandler(w http.ResponseWriter, r *http.Request, d *Context) (int,
 // @Failure 500 {object} map[string]string "Internal Server Error"
 // @Router /api/users [post]
 func usersPostHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
-	if !d.User.Permissions.Admin {
+	if !canManageUsers(d.User) {
 		return http.StatusForbidden, nil
 	}
 	// Read the JSON body
@@ -344,6 +351,11 @@ func usersPostHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 
 	if req.User.Password == "" && req.User.LoginMethod == "password" {
 		return http.StatusBadRequest, errors.ErrEmptyPassword
+	}
+	if !d.User.Permissions.Admin {
+		if err := validateManagerCreate(d.User, &req.User); err != nil {
+			return http.StatusForbidden, err
+		}
 	}
 
 	// Extract plaintext password before creating user
@@ -543,21 +555,27 @@ func userPatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 		return http.StatusBadRequest, fmt.Errorf("username is required (?username= or in request data)")
 	}
 
-	if !d.User.Permissions.Admin && targetUsername != d.User.Username {
-		return http.StatusForbidden, nil
-	}
-	if !d.User.Permissions.Admin && targetUsername == d.User.Username {
-		if err = validateNonAdminSelfPatchWhich(req.Which); err != nil {
-			return http.StatusForbidden, err
-		}
-	}
-
 	uValue, err2 := state.GetUserByUsername(targetUsername)
 	if err2 == errors.ErrNotExist {
 		return http.StatusBadRequest, fmt.Errorf("user not found: %s", targetUsername)
 	}
 	if err2 != nil {
 		return http.StatusInternalServerError, err2
+	}
+	isSelf := targetUsername == d.User.Username
+	isManagedTarget := userManagerOwnsTarget(d.User, &uValue)
+	if !d.User.Permissions.Admin && !isSelf && !isManagedTarget {
+		return http.StatusForbidden, nil
+	}
+	if !d.User.Permissions.Admin && isSelf {
+		if err = validateNonAdminSelfPatchWhich(req.Which); err != nil {
+			return http.StatusForbidden, err
+		}
+	}
+	if !d.User.Permissions.Admin && isManagedTarget {
+		if err = validateManagerPatch(d.User, &uValue, &req); err != nil {
+			return http.StatusForbidden, err
+		}
 	}
 	if !d.User.Permissions.Admin && uValue.LockPassword && state.FieldListIncludes(req.Which, "password") {
 		return http.StatusForbidden, fmt.Errorf("password changes are disabled for this user")
