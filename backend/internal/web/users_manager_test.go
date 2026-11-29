@@ -34,7 +34,7 @@ func TestValidateManagerCreatePayloadRejectsProtectedFields(t *testing.T) {
 	blocked := []string{
 		"id", "version", "perm", "backendScopes", "backendSourcePermissions",
 		"sourcePermissions", "tokens", "apiKeys", "totpSecret", "totpNonce",
-		"passkeyCredentials", "pinnedItems", "userManager", "managedBy", "managedSources",
+		"passkeyCredentials", "pinnedItems", "declinedDefaultSources", "effectiveToolAccess", "userManager", "managedBy", "managedSources",
 	}
 	for _, field := range blocked {
 		t.Run(field, func(t *testing.T) {
@@ -209,6 +209,7 @@ func TestValidateUserManagerScopes(t *testing.T) {
 		{"outside own scope", users.FrontendScope{Name: "Gemeinsam", Scope: "/private", Permissions: perms}},
 		{"excess file permission", users.FrontendScope{Name: "Gemeinsam", Scope: "/band/chor", Permissions: &users.SourceFilePermissions{View: true, Download: true, Modify: true}}},
 		{"quota", users.FrontendScope{Name: "Gemeinsam", Scope: "/band/chor", Permissions: perms, Quota: &users.ScopeQuota{LimitBytes: 1024}}},
+		{"normalized traversal", users.FrontendScope{Name: "Gemeinsam", Scope: "/band/../band/chor", Permissions: perms}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
