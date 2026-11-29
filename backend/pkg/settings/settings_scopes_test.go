@@ -60,3 +60,29 @@ func TestApplyUserDefaultsKeepsExplicitlyDeclinedDefaultSources(t *testing.T) {
 		t.Fatalf("explicitly declined default source was re-added: %#v", u.BackendScopes)
 	}
 }
+
+
+func TestApplyUserDefaultsDoesNotAddDefaultSourcesToManagerOwnedAccounts(t *testing.T) {
+	saved := settings.Config
+	defer func() { settings.Config = saved }()
+	settings.Config = settings.Settings{
+		Server: settings.Server{
+			Sources: []*settings.Source{
+				{Path: "/allowed", Name: "Allowed", Config: settings.SourceConfig{DefaultEnabled: true, DefaultUserScope: "/band"}},
+				{Path: "/outside", Name: "Outside", Config: settings.SourceConfig{DefaultEnabled: true, DefaultUserScope: "/"}},
+			},
+		},
+	}
+	u := &users.User{
+		FrontendUser: users.FrontendUser{Username: "managed-user", ManagedBy: "tom"},
+		BackendScopes: []users.BackendScope{
+			{Path: "/allowed", Scope: "/band/chor", Permissions: users.SourceFilePermissions{View: true}},
+		},
+	}
+
+	settings.ApplyUserDefaultsFromKeepingAccountPermissions(u, settings.UserDefaults{})
+
+	if len(u.BackendScopes) != 1 || u.BackendScopes[0].Path != "/allowed" || u.BackendScopes[0].Scope != "/band/chor" {
+		t.Fatalf("manager-owned account inherited or changed a source scope: %#v", u.BackendScopes)
+	}
+}
