@@ -1315,7 +1315,8 @@ export default {
           for (const field of [
             "id", "version", "perm", "backendScopes", "backendSourcePermissions",
             "tokens", "apiKeys", "totpSecret", "totpNonce", "passkeyCredentials",
-            "pinnedItems", "userManager", "managedBy", "managedSources",
+            "pinnedItems", "lockPassword", "disableSettings", "disableUpdateNotifications",
+            "showAdvancedProfile", "userManager", "managedBy", "managedSources",
           ]) {
             delete payload[field];
           }
