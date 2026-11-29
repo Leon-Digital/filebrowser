@@ -9,6 +9,7 @@ import (
 
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
+	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
 )
 
 func createManagerAPITestUser(t *testing.T, user *users.User, password string) *users.User {
@@ -160,6 +161,12 @@ func TestUserManagerAPIHandlersCanUpdateAndDeleteOwnedAccount(t *testing.T) {
 func TestUserManagerAPIHandlerCreatesOwnedAccountWithForcedPasswordChange(t *testing.T) {
 	setupTestEnv(t)
 	setUserManagerTestSources(t)
+	previousSources := settings.Config.Server.Sources
+	settings.Config.Server.Sources = []*settings.Source{
+		{Path: "/nas-gemeinsam", Name: "Gemeinsam", Config: settings.SourceConfig{DefaultEnabled: true, DefaultUserScope: "/"}},
+		{Path: "/nas-privat", Name: "Privat", Config: settings.SourceConfig{DefaultEnabled: true, DefaultUserScope: "/"}},
+	}
+	t.Cleanup(func() { settings.Config.Server.Sources = previousSources })
 	manager := createManagerAPITestUser(t, &users.User{
 		FrontendUser: users.FrontendUser{
 			Username: "tom", LoginMethod: users.LoginMethodPassword, UserManager: true,
@@ -196,6 +203,14 @@ func TestUserManagerAPIHandlerCreatesOwnedAccountWithForcedPasswordChange(t *tes
 	}
 	if len(created.BackendScopes) != 1 || created.BackendScopes[0].Path != "/nas-gemeinsam" || created.BackendScopes[0].Scope != "/band/chor" {
 		t.Fatalf("created account has unexpected backend scopes: %#v", created.BackendScopes)
+	}
+	for _, scope := range created.BackendScopes {
+		if scope.Path == "/nas-privat" {
+			t.Fatal("manager-created account inherited a globally default-enabled source outside the manager's allowlist")
+		}
+	}
+	if len(created.DeclinedDefaultSources) != 1 || created.DeclinedDefaultSources[0] != "/nas-privat" {
+		t.Fatalf("declined default sources=%#v, want only /nas-privat", created.DeclinedDefaultSources)
 	}
 }
 
