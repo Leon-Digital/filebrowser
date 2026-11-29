@@ -508,7 +508,7 @@ func TestValidateManagerCreateRejectsMissingAuthorityAndUnsafeState(t *testing.T
 		{"preassigned owner", manager, func() *users.User { u := valid(); u.ManagedBy = "someone-else"; return u }},
 		{"preassigned managed sources", manager, func() *users.User { u := valid(); u.ManagedSources = []string{"Gemeinsam"}; return u }},
 		{"empty password", manager, func() *users.User { u := valid(); u.Password = "  "; return u }},
-		{"external login", manager, func() *users.User { u := valid(); u.LoginMethod = users.LoginMethodOIDC; return u }},
+		{"external login", manager, func() *users.User { u := valid(); u.LoginMethod = users.LoginMethodOidc; return u }},
 		{"admin permission", manager, func() *users.User { u := valid(); u.Permissions.Admin = true; return u }},
 		{"API permission", manager, func() *users.User { u := valid(); u.Permissions.Api = true; return u }},
 		{"realtime permission", manager, func() *users.User { u := valid(); u.Permissions.Realtime = true; return u }},
