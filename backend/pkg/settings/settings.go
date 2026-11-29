@@ -180,7 +180,11 @@ func applyUserDefaultsFrom(u *users.User, d UserDefaults, keepAccountPermissions
 
 	sourceDefaults := DefaultSourceFilePermissions()
 
-	u.BackendScopes = MergeDefaultEnabledBackendScopes(u.BackendScopes, u.DeclinedDefaultSources)
+	// Manager-owned accounts must never inherit global default-enabled sources:
+	// their access list is deliberately limited to the manager's delegated scopes.
+	if u.ManagedBy == "" {
+		u.BackendScopes = MergeDefaultEnabledBackendScopes(u.BackendScopes, u.DeclinedDefaultSources)
+	}
 	if len(u.SidebarLinks) == 0 && len(u.BackendScopes) > 0 {
 		scope := u.BackendScopes[0]
 		u.SidebarLinks = append(u.SidebarLinks, users.SidebarLink{
