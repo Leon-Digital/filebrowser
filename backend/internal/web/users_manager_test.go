@@ -132,8 +132,21 @@ func TestValidateManagerPatchLocksDirkMuellerAccess(t *testing.T) {
 			}
 		})
 	}
-	if err := validateManagerPatch(manager, target, &UserRequest{Which: []string{"password"}}); err != nil {
+	passwordReset := &UserRequest{Which: []string{"password"}}
+	if err := validateManagerPatch(manager, target, passwordReset); err != nil {
 		t.Fatalf("password reset should be allowed for the exception account: %v", err)
+	}
+	if !passwordReset.User.RequirePasswordChange {
+		t.Fatal("manager-issued password resets must require a change at next login")
+	}
+	foundRequireChange := false
+	for _, field := range passwordReset.Which {
+		if field == "requirePasswordChange" {
+			foundRequireChange = true
+		}
+	}
+	if !foundRequireChange {
+		t.Fatal("password reset must persist requirePasswordChange")
 	}
 	if err := validateManagerPatch(manager, target, &UserRequest{Which: []string{"locale"}}); err != nil {
 		t.Fatalf("ordinary profile editing should be allowed for the exception account: %v", err)
@@ -317,5 +330,21 @@ func TestValidateManagerCreateAppliesSafeAccountDefaults(t *testing.T) {
 	}
 	if target.LockPassword || target.DisableSettings || target.DisableUpdateNotifications || target.ShowAdvancedProfile || target.OtpEnabled {
 		t.Fatal("manager-created account retained a restricted account-control setting")
+	}
+}
+
+func TestValidateManagerPatchCannotDisableRequiredPasswordChange(t *testing.T) {
+	manager := &users.User{FrontendUser: users.FrontendUser{Username: "tom", UserManager: true}}
+	target := &users.User{FrontendUser: users.FrontendUser{Username: "managed", ManagedBy: "tom"}}
+	req := &UserRequest{
+		Which: []string{"requirePasswordChange"},
+		User:  users.User{FrontendUser: users.FrontendUser{RequirePasswordChange: false}},
+	}
+	if err := validateManagerPatch(manager, target, req); err == nil {
+		t.Fatal("user managers must not disable a required password change")
+	}
+	req.User.RequirePasswordChange = true
+	if err := validateManagerPatch(manager, target, req); err != nil {
+		t.Fatalf("user managers should be able to require a password change: %v", err)
 	}
 }
