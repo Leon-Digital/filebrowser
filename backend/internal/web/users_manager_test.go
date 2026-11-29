@@ -438,3 +438,152 @@ func TestValidateManagerPatchAllowsOnlyDelegatedScopeAndShareChanges(t *testing.
 		t.Fatalf("share permission within manager's own grant should be allowed: %v", err)
 	}
 }
+
+
+// These table-driven tests exercise boundary and malformed-input cases that are
+// easy to miss in a UI-only review. They intentionally test the authorization
+// helpers directly, independent of frontend visibility.
+func TestScopePathWithinAdversarialBoundaries(t *testing.T) {
+	tests := []struct {
+		name, parent, child string
+		want bool
+	}{
+		{"empty parent is root", "", "/private", true},
+		{"empty child is root", "/band", "", false},
+		{"dot segment is normalized", "/band", "/band/./chor", true},
+		{"duplicate separators are normalized", "/band", "/band//chor", true},
+		{"trailing separator is harmless", "/band/", "/band/chor/", true},
+		{"case remains distinct", "/Band", "/band/chor", false},
+		{"unicode child", "/band", "/band/öcher", true},
+		{"encoded traversal is not decoded", "/band", "/band/%2e%2e/private", true},
+		{"encoded slash remains a segment", "/band", "/band%2fprivate", false},
+		{"parent traversal at start", "/band", "../private", false},
+		{"parent traversal in middle", "/band", "/band/x/../private", false},
+		{"parent traversal at end", "/band", "/band/..", false},
+		{"backslash in parent", "/band\\private", "/band/private", false},
+		{"NUL in parent", "/band\x00private", "/band/private", false},
+		{"NUL in child", "/band", "/band/\x00private", false},
+		{"sibling with common prefix", "/band", "/band2", false},
+		{"deep descendant", "/band", "/band/chor/2026", true},
+		{"root child", "/", "/private/dir", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := scopePathWithin(tt.parent, tt.child); got != tt.want {
+				t.Fatalf("scopePathWithin(%q, %q) = %v, want %v", tt.parent, tt.child, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestValidateManagerCreateRejectsMissingAuthorityAndUnsafeState(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "tom", UserManager: true, ManagedSources: []string{"Gemeinsam"},
+		},
+		BackendScopes: []users.BackendScope{{
+			Path: "/nas-gemeinsam", Scope: "/band",
+			Permissions: users.SourceFilePermissions{View: true, Download: true},
+		}},
+	}
+	valid := func() *users.User {
+		return &users.User{FrontendUser: users.FrontendUser{
+			Username: "new-user", Password: "initial",
+			FrontendScopes: []users.FrontendScope{{
+				Name: "Gemeinsam", Scope: "/band/chor",
+				Permissions: &users.SourceFilePermissions{View: true},
+			}},
+		}}
+	}
+	tests := []struct {
+		name string
+		actor *users.User
+		target func() *users.User
+	}{
+		{"nil actor", nil, valid},
+		{"nil target", manager, func() *users.User { return nil }},
+		{"ordinary user", &users.User{FrontendUser: users.FrontendUser{Username: "member"}}, valid},
+		{"manager role escalation", manager, func() *users.User { u := valid(); u.UserManager = true; return u }},
+		{"preassigned owner", manager, func() *users.User { u := valid(); u.ManagedBy = "someone-else"; return u }},
+		{"preassigned managed sources", manager, func() *users.User { u := valid(); u.ManagedSources = []string{"Gemeinsam"}; return u }},
+		{"empty password", manager, func() *users.User { u := valid(); u.Password = "  "; return u }},
+		{"external login", manager, func() *users.User { u := valid(); u.LoginMethod = users.LoginMethodOIDC; return u }},
+		{"admin permission", manager, func() *users.User { u := valid(); u.Permissions.Admin = true; return u }},
+		{"API permission", manager, func() *users.User { u := valid(); u.Permissions.Api = true; return u }},
+		{"realtime permission", manager, func() *users.User { u := valid(); u.Permissions.Realtime = true; return u }},
+		{"global modify permission", manager, func() *users.User { u := valid(); u.Permissions.Modify = true; return u }},
+		{"source omitted", manager, func() *users.User { u := valid(); u.FrontendScopes = nil; return u }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var target *users.User
+			if tt.target != nil { target = tt.target() }
+			if err := validateManagerCreate(tt.actor, target); err == nil {
+				t.Fatal("expected unsafe manager-created account to be rejected")
+			}
+		})
+	}
+}
+
+func TestValidateUserManagerScopesRejectsEveryExcessPermission(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{Username: "tom", UserManager: true, ManagedSources: []string{"Gemeinsam"}},
+		BackendScopes: []users.BackendScope{{
+			Path: "/nas-gemeinsam", Scope: "/band",
+			Permissions: users.SourceFilePermissions{View: true, Download: true},
+		}},
+	}
+	tests := []struct {
+		name string
+		perms users.SourceFilePermissions
+	}{
+		{"modify", users.SourceFilePermissions{View: true, Modify: true}},
+		{"create", users.SourceFilePermissions{View: true, Create: true}},
+		{"delete", users.SourceFilePermissions{View: true, Delete: true}},
+		{"download", users.SourceFilePermissions{View: true, Download: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scope := users.FrontendScope{Name: "Gemeinsam", Scope: "/band/chor", Permissions: &tt.perms}
+			if err := validateUserManagerScopes(manager, []users.FrontendScope{scope}); err == nil {
+				t.Fatalf("manager must not delegate %q beyond their own permissions", tt.name)
+			}
+		})
+	}
+}
+
+func TestValidateUserManagerScopesRejectsMalformedRequests(t *testing.T) {
+	setUserManagerTestSources(t)
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{Username: "tom", UserManager: true, ManagedSources: []string{"Gemeinsam"}},
+		BackendScopes: []users.BackendScope{{
+			Path: "/nas-gemeinsam", Scope: "/band",
+			Permissions: users.SourceFilePermissions{View: true, Download: true},
+		}},
+	}
+	perms := &users.SourceFilePermissions{View: true}
+	tests := []struct {
+		name string
+		scopes []users.FrontendScope
+	}{
+		{"nil permissions", []users.FrontendScope{{Name: "Gemeinsam", Scope: "/band", Permissions: nil}}},
+		{"backslash", []users.FrontendScope{{Name: "Gemeinsam", Scope: "/band\\private", Permissions: perms}}},
+		{"NUL", []users.FrontendScope{{Name: "Gemeinsam", Scope: "/band/\x00private", Permissions: perms}}},
+		{"parent segment", []users.FrontendScope{{Name: "Gemeinsam", Scope: "/band/../private", Permissions: perms}}},
+		{"unknown source", []users.FrontendScope{{Name: "unknown", Scope: "/", Permissions: perms}}},
+		{"duplicate source", []users.FrontendScope{
+			{Name: "Gemeinsam", Scope: "/band/a", Permissions: perms},
+			{Name: "Gemeinsam", Scope: "/band/b", Permissions: perms},
+		}},
+		{"zero sources", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := validateUserManagerScopes(manager, tt.scopes); err == nil {
+				t.Fatal("expected malformed or ambiguous scope request to be rejected")
+			}
+		})
+	}
+}
