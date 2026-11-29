@@ -59,11 +59,30 @@
         {{ addingPasskey ? $t("profileSettings.addingPasskey") : $t("profileSettings.addPasskey") }}
       </button>
     </div>
-    <div v-if="stateUser.permissions.admin">
+    <div v-if="canManageUsers">
       <p v-if="isNew">
         <label for="username">{{ $t("general.username") }}</label>
         <input class="input" type="text" v-model="user.username" id="username" @input="emitUpdate" />
       </p>
+
+      <div v-if="stateUser.permissions.admin && loaded" class="user-manager-policy">
+        <ToggleSwitch class="item" v-model="user.userManager" :name="$t('settings.userManager')" />
+        <div class="item">
+          <label for="managedBy">{{ $t("settings.managedBy") }}</label>
+          <input class="input" type="text" v-model="user.managedBy" id="managedBy" />
+        </div>
+        <div class="item">
+          <label for="managedSources">{{ $t("settings.managedSources") }}</label>
+          <ExpandDropdown
+            v-model="user.managedSources"
+            input-id="managedSources"
+            :options="allSourceOptions"
+            allow-multiple
+            multi-summary-mode="count"
+            :aria-label="$t('settings.managedSources')"
+          />
+        </div>
+      </div>
 
       <div v-if="user.loginMethod === 'password' && globalVars.passwordAvailable && isNew">
         <label for="password">{{ $t("general.password") }}</label>
@@ -88,7 +107,7 @@
         <PasswordRequirementsHint :password="passwordRef" :confirm-password="user.password" />
       </div>
 
-      <div style="padding-bottom: 1em" v-if="stateUser.permissions.admin">
+      <div style="padding-bottom: 1em" v-if="canEditScopes">
         <label for="scopes">{{ $t("settings.scopes") }}</label>
         <p class="small">{{ $t("settings.sourcePermissionsHelp") }}</p>
         <ExpandDropdown
@@ -215,7 +234,7 @@
       :title="$t('general.cancel')">
       {{ $t("general.cancel") }}
     </button>
-    <button v-if="!isNew" @click.prevent="deletePrompt" type="button" class="button button--flat button--red"
+    <button v-if="canDeleteTarget" @click.prevent="deletePrompt" type="button" class="button button--flat button--red"
       aria-label="Delete User" :title="$t('general.delete')">
       {{ $t("general.delete") }}
     </button>
@@ -406,6 +425,24 @@ export default {
     stateUser() {
       return state.user;
     },
+    isUserManager() {
+      return !!this.stateUser.userManager;
+    },
+    canManageUsers() {
+      return !!this.stateUser.permissions?.admin || this.isUserManager;
+    },
+    isManagedTarget() {
+      return this.isUserManager && this.user.managedBy === this.stateUser.username;
+    },
+    canEditScopes() {
+      return !!this.stateUser.permissions?.admin || (this.isManagedTarget && this.user.username !== "dirk.mueller");
+    },
+    canDeleteTarget() {
+      if (this.isNew || this.user.username === this.stateUser.username) return false;
+      if (this.stateUser.permissions?.admin) return true;
+      return this.isManagedTarget && this.user.username !== "dirk.mueller" &&
+        !this.user.userManager && !this.user.permissions?.admin;
+    },
     noSourcesPlaceholder() {
       return this.$t("general.sources", {
         prefix: this.$t("general.no", { suffix: " " }),
@@ -501,7 +538,7 @@ export default {
       if (this.isNew || !this.globalVars.passwordAvailable) {
         return false;
       }
-      if (this.stateUser.permissions?.admin && this.stateUser.username !== this.user.username) {
+      if (this.canManageUsers && this.stateUser.username !== this.user.username) {
         return true;
       }
       if (this.user.loginMethod !== "password") {
@@ -861,11 +898,17 @@ export default {
     },
     async initializeForm() {
       await this.loadSourceFilePermissionDefaults();
-      if (!this.stateUser.permissions.admin) {
-        this.sourceList = this.user.scopes || [];
-      } else {
+      if (this.stateUser.permissions.admin) {
         this.sourceList = await settingsApi.get("sources");
+      } else if (this.isUserManager) {
+        const managed = new Set(this.stateUser.managedSources || []);
+        this.sourceList = (this.stateUser.scopes || []).filter((source) => managed.has(source.name));
+      } else {
+        this.sourceList = this.user.scopes || [];
       }
+      this.user.userManager = !!this.user.userManager;
+      this.user.managedBy = this.user.managedBy || "";
+      this.user.managedSources = Array.isArray(this.user.managedSources) ? [...this.user.managedSources] : [];
 
       this.user.password = this.user.password || "";
       // Set default login method
@@ -1018,6 +1061,9 @@ export default {
           ? JSON.parse(JSON.stringify(this.user.sidebarLinks))
           : [],
         profile: this.buildProfileSnapshot(this.profileUser),
+        userManager: !!this.user.userManager,
+        managedBy: this.user.managedBy || "",
+        managedSources: Array.isArray(this.user.managedSources) ? [...this.user.managedSources].sort() : [],
       };
     },
     computeChangedFields() {
@@ -1027,6 +1073,9 @@ export default {
       const current = this.buildEditableSnapshot();
       const orig = this.originalSnapshot;
       const fields = [];
+      if (current.userManager !== orig.userManager) fields.push("userManager");
+      if (current.managedBy !== orig.managedBy) fields.push("managedBy");
+      if (JSON.stringify(current.managedSources) !== JSON.stringify(orig.managedSources)) fields.push("managedSources");
       if (JSON.stringify(current.scopes) !== JSON.stringify(orig.scopes)) {
         fields.push("scopes");
       }
@@ -1226,7 +1275,7 @@ export default {
         delete payload.sourcePermissions;
 
         if (this.isNew) {
-          if (!state.user.permissions.admin) {
+          if (!this.canManageUsers) {
             notify.showError(this.$t("settings.userNotAdmin"));
             return;
           }
