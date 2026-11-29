@@ -27,7 +27,7 @@
         </button>
       </div>
       <PasswordRequirementsHint :password="passwordRef" :confirm-password="user.password" />
-      <div style="display: flex; flex-direction: column">
+      <div v-if="!isUserManager || user.username === stateUser.username" style="display: flex; flex-direction: column">
         <div class="settings-items">
           <ToggleSwitch class="item" v-model="user.otpEnabled" :name="$t('otp.name')" />
         </div>
