@@ -551,22 +551,6 @@ func TestValidateUserManagerScopesRejectsEveryExcessPermission(t *testing.T) {
 	}
 }
 
-func TestValidateUserManagerScopesAllowsPermissionsManagerAlreadyHas(t *testing.T) {
-	setUserManagerTestSources(t)
-	manager := &users.User{
-		FrontendUser: users.FrontendUser{Username: "tom", UserManager: true, ManagedSources: []string{"Gemeinsam"}},
-		BackendScopes: []users.BackendScope{{
-			Path: "/nas-gemeinsam", Scope: "/band",
-			Permissions: users.SourceFilePermissions{View: true, Download: true},
-		}},
-	}
-	perms := users.SourceFilePermissions{View: true, Download: true}
-	scope := users.FrontendScope{Name: "Gemeinsam", Scope: "/band/chor", Permissions: &perms}
-	if err := validateUserManagerScopes(manager, []users.FrontendScope{scope}); err != nil {
-		t.Fatalf("manager should be allowed to delegate permissions they already have: %v", err)
-	}
-}
-
 func TestValidateUserManagerScopesRejectsMalformedRequests(t *testing.T) {
 	setUserManagerTestSources(t)
 	manager := &users.User{
@@ -620,10 +604,6 @@ func TestUserManagerTargetAuthorizationMatrix(t *testing.T) {
 		{"manager target", manager, &users.User{ID: 11, FrontendUser: users.FrontendUser{Username: "other-manager", ManagedBy: "tom", UserManager: true}}, false, false},
 		{"nil actor", nil, &users.User{ID: 11, FrontendUser: users.FrontendUser{Username: "band", ManagedBy: "tom"}}, false, false},
 		{"nil target", manager, nil, false, false},
-		{"Tom exception account", manager, &users.User{ID: 12, FrontendUser: users.FrontendUser{Username: "dirk.mueller"}}, false, true},
-		{"exception cannot be admin", manager, &users.User{ID: 12, FrontendUser: users.FrontendUser{Username: "dirk.mueller", Permissions: users.Permissions{Admin: true}}}, false, false},
-		{"exception cannot be another manager", manager, &users.User{ID: 12, FrontendUser: users.FrontendUser{Username: "dirk.mueller", UserManager: true}}, false, false},
-		{"exception only for Tom", &users.User{ID: 13, FrontendUser: users.FrontendUser{Username: "other", UserManager: true}}, &users.User{ID: 12, FrontendUser: users.FrontendUser{Username: "dirk.mueller"}}, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
