@@ -351,6 +351,9 @@ func settingsSidebarLinkDefaultsPatchHandler(w http.ResponseWriter, r *http.Requ
 }
 
 func settingsToolAccessDefaultsGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	if d.User != nil && d.User.UserManager && !d.User.Permissions.Admin {
+		return http.StatusForbidden, fmt.Errorf("user managers cannot access global tool access defaults")
+	}
 	return RenderJSON(w, r, state.GetToolAccessDefaultsForUser())
 }
 
