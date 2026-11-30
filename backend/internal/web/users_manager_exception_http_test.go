@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"net/url"
 	"testing"
 	"time"
 
@@ -106,4 +105,3 @@ func TestUserManagerHTTPRoutesRequireSessionAuthentication(t *testing.T) {
 	}
 }
 
-var _ = url.QueryEscape
