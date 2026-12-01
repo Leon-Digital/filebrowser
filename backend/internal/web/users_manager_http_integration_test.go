@@ -11,6 +11,7 @@ import (
 
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
 )
 
@@ -209,6 +210,56 @@ func TestUserManagerHTTPRoutesDenyGlobalAdministration(t *testing.T) {
 			rec := performUserManagerHTTPTestRequest(t, router, http.MethodGet, path, "", token, "")
 			if rec.Code != http.StatusForbidden {
 				t.Fatalf("GET %s status=%d body=%s; want 403", path, rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// Verify rejection at the registered HTTP routes, not only in the policy helpers.
+// Use an assigned target so a failure cannot be explained by ownership alone.
+func TestUserManagerHTTPMutationRequiresValidSessionAndConfirmation(t *testing.T) {
+	setupTestEnv(t)
+	manager := createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "tom", LoginMethod: users.LoginMethodPassword, UserManager: true,
+		},
+	}, "manager-password")
+	createManagerAPITestUser(t, &users.User{
+		FrontendUser: users.FrontendUser{
+			Username: "managed", LoginMethod: users.LoginMethodPassword, ManagedBy: "tom",
+		},
+	}, "original-password")
+	router := newUserManagerHTTPTestRouter(t)
+	token := testSessionToken(t, manager, 2*time.Hour)
+	const target = "/api/users?username=managed"
+	const reset = `{"which":["password"],"data":{"password":"new-password"}}`
+
+	for _, tc := range []struct {
+		name, method, body, session, password string
+	}{
+		{"anonymous patch", http.MethodPatch, reset, "", "manager-password"},
+		{"anonymous delete", http.MethodDelete, "", "", "manager-password"},
+		{"invalid session patch", http.MethodPatch, reset, "invalid-token", "manager-password"},
+		{"invalid session delete", http.MethodDelete, "", "invalid-token", "manager-password"},
+		{"missing password patch", http.MethodPatch, reset, token, ""},
+		{"missing password delete", http.MethodDelete, "", token, ""},
+		{"wrong password patch", http.MethodPatch, reset, token, "wrong-password"},
+		{"wrong password delete", http.MethodDelete, "", token, "wrong-password"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := performUserManagerHTTPTestRequest(t, router, tc.method, target, tc.body, tc.session, tc.password)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("status=%d body=%s; want 401", rec.Code, rec.Body.String())
+			}
+			updated, err := state.GetUserByUsername("managed")
+			if err != nil {
+				t.Fatalf("rejected mutation removed target: %v", err)
+			}
+			if updated.ManagedBy != "tom" {
+				t.Fatalf("rejected mutation changed owner: %q", updated.ManagedBy)
+			}
+			if err := utils.CheckPwd("original-password", updated.Password); err != nil {
+				t.Fatal("rejected mutation changed target password")
 			}
 		})
 	}
