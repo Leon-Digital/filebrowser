@@ -362,6 +362,16 @@ func FieldListIncludes(fields []string, name string) bool {
 // fields must list JSON tag names (e.g. "showFirstLogin", "scopes", "permissions").
 // If plaintextPassword is provided (non-empty), it will be hashed when "password" is in fields.
 func UpdateUser(user *users.User, plaintextPassword string, fields ...string) error {
+	return updateUser(user, plaintextPassword, false, fields...)
+}
+
+// UpdateUserPreservingScopeQuotas applies a delegated user-manager patch while
+// protecting administrator-controlled quota identities and limits under the user lock.
+func UpdateUserPreservingScopeQuotas(user *users.User, plaintextPassword string, fields ...string) error {
+	return updateUser(user, plaintextPassword, true, fields...)
+}
+
+func updateUser(user *users.User, plaintextPassword string, preserveScopeQuotas bool, fields ...string) error {
 	if err := validatePatchFieldList(fields...); err != nil {
 		return err
 	}
@@ -420,6 +430,11 @@ func UpdateUser(user *users.User, plaintextPassword string, fields ...string) er
 		if err := applyScopesFromAPI(existingUser); err != nil {
 			return err
 		}
+		if preserveScopeQuotas {
+			if err := PreserveManagedScopeQuotas(storedSnapshot.BackendScopes, existingUser.BackendScopes); err != nil {
+				return err
+			}
+		}
 	}
 
 	if sidebarFieldsPatched(fields) {
@@ -445,6 +460,57 @@ func UpdateUser(user *users.User, plaintextPassword string, fields ...string) er
 	}
 
 	return commitUserUpdate(existingUser, storedSnapshot, sourceDefaults, sourceEnforced)
+}
+
+// PreserveManagedScopeQuotas accepts an omitted quota or an unchanged echo for
+// the same source and scope. It restores the authoritative stored value and
+// rejects quota creation, modification, removal or relocation. The update path
+// calls this again under usersMux with the current stored snapshot.
+func PreserveManagedScopeQuotas(before, after []users.BackendScope) error {
+	protected := make(map[backendScopeKey]users.ScopeQuota)
+	for _, scope := range before {
+		if scope.Quota == nil {
+			continue
+		}
+		key := backendScopeKeyFor(scope)
+		if _, exists := protected[key]; exists {
+			return fmt.Errorf("ambiguous existing scope quota requires administrator review")
+		}
+		protected[key] = *scope.Quota
+	}
+	seen := make(map[backendScopeKey]bool)
+	for i, scope := range after {
+		key := backendScopeKeyFor(scope)
+		existing, hasQuota := protected[key]
+		if scope.Quota != nil {
+			requested := *scope.Quota
+			// An omitted meter and the default index_scope meter are equivalent.
+			if requested.Meter == "" {
+				requested.Meter = quota.MeterIndexScope
+			}
+			compare := existing
+			if compare.Meter == "" {
+				compare.Meter = quota.MeterIndexScope
+			}
+			if !hasQuota || requested != compare {
+				return fmt.Errorf("user managers cannot create or change scope quotas")
+			}
+		}
+		if hasQuota {
+			if seen[key] {
+				return fmt.Errorf("ambiguous quota scope requires administrator review")
+			}
+			seen[key] = true
+			preserved := existing
+			after[i].Quota = &preserved
+		}
+	}
+	for key := range protected {
+		if !seen[key] {
+			return fmt.Errorf("user managers cannot remove or relocate a scope with an existing quota")
+		}
+	}
+	return nil
 }
 
 func commitUserUpdate(existingUser, storedSnapshot *users.User, sourceDefaults users.SourceFilePermissions, sourceEnforced settings.SourceFilePermissionsEnforcement) error {

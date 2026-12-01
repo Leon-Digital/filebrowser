@@ -333,7 +333,20 @@ func validateManagerPatch(actor, target *users.User, req *UserRequest) error {
 		}
 	} else {
 		if state.FieldListIncludes(req.Which, "scopes") {
-			if err := validateUserManagerScopes(actor, req.User.FrontendScopes); err != nil {
+			// Quotas in a PATCH may only be unchanged echoes. Validate file
+			// delegation independently, then compare with the stored quota policy.
+			scopePermissions := append([]users.FrontendScope(nil), req.User.FrontendScopes...)
+			for i := range scopePermissions {
+				scopePermissions[i].Quota = nil
+			}
+			if err := validateUserManagerScopes(actor, scopePermissions); err != nil {
+				return err
+			}
+			backend, err := users.APIScopesToBackend(req.User.FrontendScopes)
+			if err != nil {
+				return err
+			}
+			if err := state.PreserveManagedScopeQuotas(target.BackendScopes, backend); err != nil {
 				return err
 			}
 			markManagerScopePermissionsConfigured(req.User.FrontendScopes)
@@ -794,7 +807,11 @@ func userPatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 		}
 	}
 
-	err = state.UpdateUser(&req.User, req.User.Password, req.Which...)
+	if !d.User.Permissions.Admin && (isManagedTarget || isManagerExceptionTarget) {
+		err = state.UpdateUserPreservingScopeQuotas(&req.User, req.User.Password, req.Which...)
+	} else {
+		err = state.UpdateUser(&req.User, req.User.Password, req.Which...)
+	}
 	if err != nil {
 		var locked settings.ErrEnforcedUserField
 		var mismatch settings.ErrEnforcedUserValueMismatch
