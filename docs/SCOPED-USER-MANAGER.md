@@ -172,3 +172,18 @@ Follow-up save guard: delegated profile diffs also omit deleteWithoutConfirming,
 
 
 Browser finding on 7df2377: profile.test retained single-field saves, but consecutive dark-mode/language/listing edits retained only the final edit. This is a failed new browser acceptance case, not a passed profile workflow. The new mounted Vue regression reproduces the lost earlier values before the fix (the earlier method/session tests did not exercise computed caching). UserEditPreferences now receives a fresh shallow session snapshot on notifications so its computed v-model refreshes. All four targeted profile UI tests and the affected Vite build pass after the change; the backend is unchanged and its passing focused tests/build were not repeated. A corrected browser run is still required.
+
+
+## Profile browser follow-up — 2026-12-03
+
+The corrected synthetic browser run `qsm-profile-315b4b71a2f7` used code commit `51e7efb8529cde4a75f8958d5fe4005141849ed1` and rootfs SHA256 `ba6d728415fd8d3ebe608c35d7f04518fcc17dfa2ca66edcc9cf42a94ffd2dd4`. The profile-editing browser case **passed** after the reactive-session fix; this does not implement username renaming or approve production deployment.
+
+As synthetic manager Tom, three consecutive changes (dark mode off, language English, right-aligned dialog close on) were saved together for both the owned `profile.test` account and the protected `dirk.mueller` exception. After full page reload and reopening each profile, all three values remained. The manager list contained only these two eligible accounts. Existing login names remained read-only; the exception editor exposed no source, file-permission, ownership or delete controls.
+
+An independent synthetic administrator readback confirmed unchanged access: `profile.test` remained managed by Tom with only `Gemeinsam /band/chor`, and `dirk.mueller` retained empty ManagedBy and only `Firma (Tom) /`. Both retained view/download access with modify/create/delete disabled, and no administrator, API, realtime or user-manager rights. The protected no-confirmation delete option remained disabled in the manager preferences dialog. The lab browser was logged out after the checks. No new password, rename or quota browser case was performed; the targeted backend profile/authorization/quota-preservation evidence was reused.
+
+The previously failing multi-edit case on `7df2377` remains recorded as a failure, followed by its reproduced mounted Vue test and fix. Current focused UI results are 4/4 passing plus Vite build success; unchanged backend results are 28 pass events including subtests plus backend build. No routine full regression or new CI success is claimed.
+
+The operator-provided FINAL matched this run/code/rootfs/container and confirmed `test_container_stopped=true`, `own_forwarding_removed=true`, `existing_container_states_unchanged=true`, `docker_cleanup_performed=false`, `exit_code=0`. Subsequent read-only checks found no listener on 18792 and staging counts 5 containers (2 running, 3 stopped), 5 images. Objects were retained; no Docker cleanup or production mutation occurred.
+
+Username renaming is still **not implemented**: atomic migration of username-based group/path/share ACL references and authoritative in-memory state is required. Immutable login names remain the safe interim behavior. The full functional assignment remains open; PR #1 stays draft and unmerged, and a production candidate/mapping/consistent backup and rollback plan still precede Dirk's separate installation approval.
