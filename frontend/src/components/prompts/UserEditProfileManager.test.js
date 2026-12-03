@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp, h, nextTick } from "vue";
 
 const { mutations, state, usersApi, notify } = vi.hoisted(() => ({
   mutations: { showPrompt: vi.fn(), closeTopPrompt: vi.fn(), setLoading: vi.fn(), updatePromptTitle: vi.fn() },
@@ -18,7 +19,7 @@ vi.mock("@/utils/auth", () => ({ validateLogin: vi.fn() }));
 
 import UserEdit from "./UserEdit.vue";
 import Preferences from "./UserEditPreferences.vue";
-import { getUserEditSession, destroyUserEditSession } from "@/utils/userEditSession.js";
+import { createUserEditSession, getUserEditSession, destroyUserEditSession } from "@/utils/userEditSession.js";
 
 function instance(component, overrides = {}) {
   const vm = { ...component.data(), $t: (key) => key, ...overrides };
@@ -41,6 +42,46 @@ beforeEach(() => {
 });
 
 describe("delegated profile editing", () => {
+  it("retains consecutive edits across Vue render ticks in the mounted preferences dialog", async () => {
+    createUserEditSession({ user: { username: "member", permissions: {} },
+      profileUser: { locale: "de", darkMode: true, promptRightCloseButton: false } });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    // Exercise the real parent's computed v-model and mounted session listener.
+    // A standard child emits successive snapshots, just like UserProfilePreferences.
+    const ProfileForm = {
+      props: ["modelValue"], emits: ["update:modelValue", "change"],
+      render() {
+        const change = (section, field, value) => {
+          this.$emit("update:modelValue", { ...this.modelValue,
+            [section]: { ...this.modelValue[section], [field]: value } });
+          this.$emit("change", { section, field });
+        };
+        return h("div", [
+          h("button", { "data-profile": "dark", onClick: () => change("ui", "darkMode", false) }, "light"),
+          h("button", { "data-profile": "locale", onClick: () => change("ui", "locale", "en") }, "English"),
+          h("button", { "data-profile": "close", onClick: () => change("listing", "promptRightCloseButton", true) }, "right"),
+        ]);
+      },
+    };
+    const app = createApp({ ...Preferences, components: { ...Preferences.components, UserProfilePreferences: ProfileForm } });
+    app.config.globalProperties.$t = (key) => key;
+    try {
+      app.mount(host);
+      await nextTick();
+      for (const field of ["dark", "locale", "close"]) {
+        host.querySelector(`[data-profile="${field}"]`).click();
+        await nextTick();
+      }
+      expect(getUserEditSession().profileUser).toEqual(expect.objectContaining({
+        darkMode: false, locale: "en", promptRightCloseButton: true,
+      }));
+    } finally {
+      app.unmount();
+      host.remove();
+    }
+  });
+
   it.each(["member", "dirk.mueller"])("saves and reloads %s through the existing preferences session", async (username) => {
     let stored = { username, managedBy: username === "member" ? "tom" : "", loginMethod: "password",
       locale: "en", darkMode: false, permissions: { admin: false, api: false, realtime: false },

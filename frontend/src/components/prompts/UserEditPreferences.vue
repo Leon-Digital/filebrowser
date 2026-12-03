@@ -77,10 +77,13 @@ export default {
     };
   },
   mounted() {
-    this.session = getUserEditSession();
+    const session = getUserEditSession();
+    this.session = session ? { ...session } : null;
     this.syncEditAccountForm();
     this.sessionUnsubscribe = subscribeUserEditSession((session) => {
-      this.session = session;
+      // The session hub mutates its plain object in place. Give Vue a new
+      // identity so computed profile sections refresh between successive edits.
+      this.session = session ? { ...session } : null;
       this.syncEditAccountForm();
     });
   },
