@@ -267,6 +267,7 @@ func validateManagerCreate(actor *users.User, user *users.User) error {
 	markManagerScopePermissionsConfigured(user.FrontendScopes)
 	share := user.Permissions.Share && actor.Permissions.Share
 	user.Permissions = users.MarkPermissionsConfigured(users.Permissions{Share: share})
+	user.PermissionsFieldMask = users.GlobalPermissionsFieldMask{}
 	user.LoginMethod = users.LoginMethodPassword
 	user.OtpEnabled = false
 	// Keep server-prefilled account defaults (lockPassword, disableSettings,
@@ -548,7 +549,27 @@ func usersPostHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 		return status, err
 	}
 	plaintextPassword := req.User.Password
-	err = state.CreateUserKeepingProfile(&req.User, plaintextPassword)
+	var finalPolicyErr error
+	if d.User.Permissions.Admin {
+		err = state.CreateUserKeepingProfile(&req.User, plaintextPassword)
+	} else {
+		err = state.CreateUserKeepingProfileValidated(&req.User, plaintextPassword, func(final *users.User) error {
+			if final.UserManager || final.ManagedBy != d.User.Username || len(final.ManagedSources) != 0 ||
+				final.LoginMethod != users.LoginMethodPassword || !final.RequirePasswordChange {
+				finalPolicyErr = fmt.Errorf("final account violates delegated account policy")
+				return finalPolicyErr
+			}
+			if policyErr := validateManagerGlobalPermissions(d.User, final.Permissions); policyErr != nil {
+				finalPolicyErr = policyErr
+				return policyErr
+			}
+			finalPolicyErr = validateUserManagerScopes(d.User, final.GetFrontendScopes())
+			return finalPolicyErr
+		})
+	}
+	if finalPolicyErr != nil {
+		return http.StatusForbidden, finalPolicyErr
+	}
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}

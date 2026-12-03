@@ -213,7 +213,18 @@ func CreateUserKeepingProfile(user *users.User, plaintextPassword string) error 
 	return createUser(user, plaintextPassword, true)
 }
 
+// CreateUserKeepingProfileValidated checks the final account after all defaults
+// and scope expansion, before SQL or cache writes. Delegated callers must not
+// rely only on validation of the incoming request.
+func CreateUserKeepingProfileValidated(user *users.User, plaintextPassword string, validate func(*users.User) error) error {
+	return createUserValidated(user, plaintextPassword, true, validate)
+}
+
 func createUser(user *users.User, plaintextPassword string, keepProfile bool) error {
+	return createUserValidated(user, plaintextPassword, keepProfile, nil)
+}
+
+func createUserValidated(user *users.User, plaintextPassword string, keepProfile bool, validate func(*users.User) error) error {
 	if err := users.ValidateUsername(user.Username); err != nil {
 		return err
 	}
@@ -314,6 +325,12 @@ func createUser(user *users.User, plaintextPassword string, keepProfile bool) er
 
 	usersMux.Lock()
 	defer usersMux.Unlock()
+
+	if validate != nil {
+		if err := validate(user); err != nil {
+			return err
+		}
+	}
 
 	if user.ID == 0 {
 		nid, genErr := utils.RandomUint64ID()

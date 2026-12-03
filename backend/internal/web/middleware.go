@@ -296,6 +296,10 @@ func resolveBearerTokenUser(rawToken string) (*users.User, error) {
 		return nil, fmt.Errorf("token has no permission metadata")
 	}
 	applyNamedApiTokenGlobalCaps(&userValue, tokenName)
+	// Management delegation belongs to an authenticated session. API-token caps
+	// have no user-manager capability and must not inherit it from their owner.
+	userValue.UserManager = false
+	userValue.ManagedSources = nil
 	return &userValue, nil
 }
 

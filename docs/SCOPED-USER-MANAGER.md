@@ -2,6 +2,57 @@
 
 Status: approved for isolated development; not approved for production deployment.
 
+## Validation status — 2026-12-03
+
+The PR was rechecked at `95bead9f70377b5a6328d3c75c368e4b120fe846`
+(55 changed files, open draft). Its source tree has no current CI result.
+The eight successful jobs of run 46304226518 belong to `7cd9ebc`, not this tree.
+An unchanged-tree commit `1b1b8eed124b43d12a82041bfc60262f0611d96c` and a
+regular close/reopen of the draft did not start a run. The Actions page explicitly
+reports that GitHub Actions is disabled for this repository and directs the owner
+to GitHub Support. The reason for the disablement has not been established.
+
+Targeted source review produced two development fixes:
+
+- Named API tokens no longer inherit the separate user-manager capability. Their
+  existing global permission-cap behavior is unchanged; ordinary manager sessions
+  retain the role.
+- Manager account creation validates the final account after enforced defaults,
+  source permission defaults, and personal-directory scope expansion, before SQL
+  or cache writes. Conflicting defaults reject creation with 403 instead of
+  silently granting forbidden API/realtime or file permissions.
+
+New focused regression tests exercise API/realtime enforcement conflicts through
+the registered HTTP routes, post-default source-permission widening, named-token
+read/PATCH rejection, and retained session access. **These tests have been written
+but have not been executed.** There is no usable Go compiler in the current Work
+environment and repository downloads are restricted. No full build, SQLite/HTTP
+test execution, browser acceptance, or production installation is claimed.
+
+Remaining security work before acceptance:
+
+- Delegation currently compares source scopes and per-source permission bits,
+  but does not incorporate username/group-specific path access rules. For example,
+  denying a manager a subdirectory does not automatically deny a newly created
+  managed username the same directory. Reproduce this against the real access
+  engine, then enforce the manager's effective path boundary without altering
+  existing administrator-authored rules. This is a security blocker, not an
+  accepted first-version limitation.
+- Creation, PATCH, and DELETE authorize actor/target snapshots before the state
+  mutation. Recheck the relevant ownership and role decisions atomically if
+  concurrent administrator changes are supported during delegated mutations.
+
+Known UI limitation from source inspection: the source picker starts new scopes
+at `/` and uses picker-relative paths directly. Managers whose own scope is a
+subdirectory need proper translation to source-absolute delegated paths; the
+backend currently rejects paths outside their scope. No UI fix or successful
+interactive test is claimed.
+
+Resume with a usable isolated Go toolchain (module requires Go 1.27) or restored
+repository Actions, run the focused manager/token/state tests, address concrete
+failures, then run the ordinary permission regression. Use synthetic data only.
+The separate MSI rootless smoke-test infrastructure was not changed.
+
 ## Goal
 
 Add a distinct, server-enforced user-management capability to FileBrowser Quantum. Tom must be able to administer his own managed accounts without receiving global administrator rights.
