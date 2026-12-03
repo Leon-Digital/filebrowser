@@ -1221,6 +1221,11 @@ export default {
         fields.push("sidebarLinks");
       }
       for (const field of PROFILE_SNAPSHOT_FIELDS) {
+        // The shared profile form normalizes absent arrays/booleans. Such
+        // normalization must not submit fields outside the manager policy.
+        if (this.isUserManager && ["deleteWithoutConfirming", "debugOffice", "newFileTemplate"].includes(field)) {
+          continue;
+        }
         if (isFlatProfileFieldEnforced(this.enforcedPreferences, field)) {
           continue;
         }

@@ -66,6 +66,10 @@ describe("delegated profile editing", () => {
     expect(notify.showError).not.toHaveBeenCalled();
     expect(usersApi.update).toHaveBeenLastCalledWith(expect.objectContaining({ username, locale: "de" }),
       expect.arrayContaining(["locale", "darkMode", "showToolsInSidebar"]));
+    expect(usersApi.update.mock.calls.at(-1)[1]).not.toEqual(expect.arrayContaining(["newFileTemplate"]));
+    for (const field of ["deleteWithoutConfirming", "debugOffice", "newFileTemplate", "permissions", "managedBy", "userManager", "scopes"]) {
+      expect(usersApi.update.mock.calls.at(-1)[1]).not.toContain(field);
+    }
     expect(stored.scopes).toEqual(original.scopes);
     expect(stored.managedBy).toBe(original.managedBy);
     expect(stored.permissions).toEqual(original.permissions);

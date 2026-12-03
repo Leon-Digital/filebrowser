@@ -433,8 +433,7 @@ func userGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, er
 	if !d.User.Permissions.Admin {
 		var visible []users.FrontendUser
 		for _, fe := range userListFE {
-			if d.User.UserManager && (
-				(fe.Username != d.User.Username && fe.ManagedBy == d.User.Username && !fe.Permissions.Admin && !fe.UserManager) ||
+			if d.User.UserManager && ((fe.Username != d.User.Username && fe.ManagedBy == d.User.Username && !fe.Permissions.Admin && !fe.UserManager) ||
 				(d.User.Username == "tom" && fe.Username == "dirk.mueller" && !fe.Permissions.Admin && !fe.UserManager)) {
 				visible = append(visible, fe)
 			} else if !d.User.UserManager && fe.Username == d.User.Username {
