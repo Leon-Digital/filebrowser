@@ -42,13 +42,14 @@ Executed checks on the final source overlays (original files verified by Git blo
 | New and related Vue component tests | 12 passed | Actual user editor methods and existing profile-save tests |
 | Backend build | PASS | Existing analytics/slim profile; no dependency changes |
 | Vite build | PASS | Existing dependency lock and cached packages |
-| Synthetic HTTP runtime | 74/74 PASS | Real login, ownership, create/edit/reset/delete, exception policy, file scopes, quota preservation/enforcement and restart |
+| Synthetic manager runtime | 39/39 PASS | Real login, assigned account creation/profile editing/deletion, forced password change, exception and foreign/admin denials, persistence/restart |
+| Synthetic file/quota runtime | 74/74 PASS | File scopes, exception password reset, quota preservation/enforcement and restart |
 | Combined new backend/frontend smoke | 15/15 PASS | Health, HTML/static asset, real login and restart |
 
 The skipped test is `TestReserveQuota_accountedBatchAtomicOnFailure` in the
 CGO-disabled state package; this is not a new successful native/race test.
-The new runtime checks include the final mutation guards. Both test servers were
-stopped. No productive account, file, container or Docker engine was modified.
+The new runtime checks include the final mutation guards. All synthetic test servers were
+stopped. Ten tested backend/frontend source blobs match code commit `78d79d6617c1282308b795edd8a98e799464627a`. No productive account, file, container or Docker engine was modified.
 
 The first frontend build failed because the copied project used a cross-project
 node_modules symlink; the next attempt exposed copied .bin symlinks. Restoring
