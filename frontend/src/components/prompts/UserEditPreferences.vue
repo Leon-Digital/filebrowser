@@ -1,7 +1,7 @@
 <template>
   <div class="card-content user-edit-preferences-prompt">
     <UserDefaultsAccountSection
-      v-if="session"
+      v-if="session && !isUserManager"
       :enforceable="false"
       :start-collapsed="false"
       :account="editAccount"
@@ -91,6 +91,9 @@ export default {
     }
   },
   computed: {
+    isUserManager() {
+      return !state.user?.permissions?.admin && !!state.user?.userManager;
+    },
     profileSections: {
       get() {
         return sectionsFromFlatUser(this.session?.profileUser || {});
@@ -102,7 +105,15 @@ export default {
       },
     },
     enforcedPreferences() {
-      return state.enforcedUserDefaults || {};
+      const enforced = state.enforcedUserDefaults || {};
+      if (!this.isUserManager) return enforced;
+      // These existing options affect confirmation/scripting/debug behavior and
+      // are deliberately outside the delegated profile PATCH allowlist.
+      return {
+        ...enforced,
+        listing: { ...enforced.listing, deleteWithoutConfirming: true, newFileTemplate: true },
+        fileViewer: { ...enforced.fileViewer, debugOffice: true },
+      };
     },
     enforcedAccount() {
       return this.enforcedPreferences.account || {};
@@ -128,7 +139,7 @@ export default {
       };
     },
     persistAccountEdits() {
-      if (!this.session?.user) {
+      if (this.isUserManager || !this.session?.user) {
         return;
       }
       const user = {

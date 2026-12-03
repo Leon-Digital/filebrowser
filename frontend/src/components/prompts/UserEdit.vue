@@ -64,6 +64,11 @@
         <label for="username">{{ $t("general.username") }}</label>
         <input class="input" type="text" v-model="user.username" id="username" @input="emitUpdate" />
       </p>
+      <p v-else-if="isUserManager">
+        <label for="managed-username">{{ $t("general.username") }}</label>
+        <input id="managed-username" class="input" type="text" :value="user.username" readonly />
+        <span class="small">{{ $t("settings.scopedManagerUsernameFixed") }}</span>
+      </p>
 
       <div v-if="stateUser.permissions.admin && loaded" class="user-manager-policy">
         <ToggleSwitch class="item" v-model="user.userManager" :name="$t('settings.userManager')" />
@@ -186,26 +191,29 @@
         />
       </div>
 
-      <div v-if="stateUser.permissions.admin && loaded" class="settings-items user-edit-hub">
+      <div v-if="canManageUsers && loaded" class="settings-items user-edit-hub">
         <SettingsButton
           class="item"
           :name="$t('settings.userEditPreferences')"
-          :description="$t('settings.userDefaultsDescription')"
+          :description="isUserManager ? $t('settings.scopedManagerProfileHelp') : $t('settings.userDefaultsDescription')"
           @click="openPreferencesPrompt"
         />
         <SettingsButton
+          v-if="stateUser.permissions.admin"
           class="item"
           :name="$t('settings.userEditTools')"
           :description="$t('settings.userEditToolsDescription')"
           @click="openToolsPrompt"
         />
         <SettingsButton
+          v-if="stateUser.permissions.admin"
           class="item"
           :name="$t('settings.userEditSidebarLinks')"
           :description="$t('sidebar.customizeLinksDescription')"
           @click="openSidebarLinksPrompt"
         />
         <UserGroupsField
+          v-if="stateUser.permissions.admin"
           class="item"
           v-model="groups"
           :disabled="!groupsReady"
@@ -1025,7 +1033,7 @@ export default {
       this.loaded = true;
     },
     syncSessionState() {
-      if (!this.stateUser.permissions.admin) {
+      if (!this.canManageUsers) {
         return;
       }
       const payload = {

@@ -311,6 +311,10 @@ func validateManagerPatch(actor, target *users.User, req *UserRequest) error {
 		"disablePreviewExt": true, "customTheme": true, "showCopyPath": true,
 		"showTypeColumn": true, "showCreationDateColumn": true, "hideFilesInTree": true,
 		"deleteAfterArchive": true, "preferEditorForMarkdown": true,
+		"showToolsInSidebar": true, "disableOnlyOfficeExt": true,
+		"disableQuickToggles": true, "disableSearchOptions": true,
+		"hideSidebarFileActions": true, "showSelectMultiple": true,
+		"promptRightCloseButton": true,
 	}
 	for _, field := range req.Which {
 		if field == "scopes" || field == "permissions" {

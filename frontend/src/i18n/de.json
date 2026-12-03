@@ -330,6 +330,8 @@
     "userDefaultFieldLockedFromConfig": "Diese Standardeinstellung wird in der Konfigurationsdatei festgelegt und kann hier nicht geändert werden.",
     "sourceAccessDefaultsHelp": "Standard-Dateiberechtigungen für Quellen und neue Benutzer. Mit „Enforce“ wird ein Wert für alle Benutzer ohne Administratorrechte festgelegt.",
     "editAsYaml": "Als YAML bearbeiten",
+    "scopedManagerProfileHelp": "Ansicht, Sprache, Design und weitere persönliche Einstellungen dieses Kontos bearbeiten. Globale Rechte und Sicherheitsoptionen sind gesperrt.",
+    "scopedManagerUsernameFixed": "Der Anmeldename bleibt unverändert. Eine sichere Umbenennung einschließlich aller Zugriffsreferenzen ist noch nicht verfügbar.",
     "userEditPreferences": "Benutzereinstellungen",
     "userEditTools": "Zugriff auf Werkzeuge",
     "userEditToolsDescription": "Legen Sie fest, auf welche Tools dieser Benutzer zugreifen darf",
@@ -1217,3 +1219,4 @@
     }
   }
 }
+

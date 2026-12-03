@@ -148,3 +148,22 @@ Add a distinct, server-enforced user-management capability to FileBrowser Quantu
 ## Deployment boundary
 
 This branch is for implementation and CI only. No live Quantum database, container, Compose file, NAS ACL, proxy, or production configuration may be changed by this work. Production activation requires a separate explicit approval after code review, CI, focused security tests, backup/rollback planning, and a reviewed migration/configuration plan.
+
+
+## Delegated profile editor follow-up (2026-12-03)
+
+The existing UserEditPreferences/UserProfilePreferences flow is now available to scoped managers for their assigned accounts and the explicit tom -> dirk.mueller exception. No new profile fields were introduced. Existing language/theme, listing, preview, viewer, sidebar, search and file-loading preferences use the existing user-edit session and PATCH diff/save path.
+
+The manager PATCH allowlist additionally accepts seven existing presentation fields: showToolsInSidebar, disableOnlyOfficeExt, disableQuickToggles, disableSearchOptions, hideSidebarFileActions, showSelectMultiple and promptRightCloseButton. Showing tools in the sidebar does not grant tool access. Account/security fields, groups, tool overrides, sidebar-link administration, scopes/quotas and global permissions remain separately protected. The nested preferences dialog hides account/permission controls for managers and locks deleteWithoutConfirming, debugOffice and newFileTemplate; a server-side allowlist rejects direct attempts to write these fields. Administrator behavior remains unchanged.
+
+Focused checks actually completed for this follow-up: two new backend test groups (28 pass events including subtests; 0 failures), three UI component/session save-and-reload checks, slim/analytics backend build and Vite frontend build. Profile tests retain stable account ID, manager ownership, source paths/file rights and quota identity/limit; negative mixed patches cannot partially change locale. No full regression rerun. Initial fixture corrections: use the accounted quota meter with indexing disabled; supply state.sources in the UI fixture; use a valid empty tool-access payload to reach authorization rather than unknown-tool validation. The new browser pass is still pending; the earlier browser acceptance belongs to code 78d79d6.
+
+### Username rename: deliberately not enabled
+
+Current HTTP PATCH replaces request username with the stored login name. Existing UserEdit only offered username input during creation. Merely exposing that input or allowing the field would not implement safe renaming.
+
+The existing state.commitUserUpdate/renameUserInAccess path writes the SQL user row, group membership and allow/deny rules separately, with compensating writes on failure. This is not an atomic transaction and a failed rollback can leave the stores inconsistent. In addition, ShareSettings.AllowedUsernames contains name-based share ACL entries that the existing rename path does not update; shares have authoritative in-memory state in package state. Manager ownership is also stored as a name (managedBy). Stable user IDs already protect share ownership, tokens and activity ownership, but do not solve the name-based ACLs.
+
+Therefore scoped-manager username changes remain forbidden server-side, including dirk.mueller. Existing manager records now show the login name read-only with a clear explanation. No partial rename, delete-and-recreate workaround, alias or new display-name field was introduced.
+
+Smallest safe next implementation: a single explicit rename operation using stable target ID plus expected old name; validate syntax and uniqueness and reject reserved/protected identities and names with dangling access references; recheck current actor/target under the existing user lock; update user row, group/path/share ACL references and necessary manager references in one SQL transaction with a defined lock order for authoritative access/share memory; publish caches only after commit. Add collision, rollback/fault and old-login/new-login checks. This is a separate central persistence change, not a cosmetic manager-dialog patch, and needs its own targeted database/reference tests. Until then retain the immutable login and use the completed profile/password/source management. This limitation means the requested functional completion including renaming is not yet achieved.
