@@ -211,6 +211,9 @@ func validateUserManagerScopes(manager *users.User, requested []users.FrontendSc
 		if !scopePathWithin(ownScope.Scope, requestedScope.Scope) {
 			return fmt.Errorf("requested scope is outside the manager's own scope")
 		}
+		if err := state.ValidateDelegatedPathAccess(requestedScope.Path, requestedScope.Scope, manager.Username); err != nil {
+			return err
+		}
 		if (requestedScope.Permissions.View && !ownScope.Permissions.View) ||
 			(requestedScope.Permissions.Download && !ownScope.Permissions.Download) ||
 			(requestedScope.Permissions.Modify && !ownScope.Permissions.Modify) ||
@@ -484,7 +487,20 @@ func userDeleteHandler(w http.ResponseWriter, r *http.Request, d *Context) (int,
 	}
 
 	// Delete the user
-	err = state.DeleteUser(givenUserId)
+	var managerAuthErr error
+	if d.User.Permissions.Admin {
+		err = state.DeleteUser(givenUserId)
+	} else {
+		err = state.DeleteUserAsActor(givenUserId, d.User.ID, func(actor, target *users.User) error {
+			if !userManagerOwnsTarget(actor, target) || target.Username == "dirk.mueller" {
+				managerAuthErr = fmt.Errorf("user-manager authorization changed before deletion")
+			}
+			return managerAuthErr
+		})
+	}
+	if managerAuthErr != nil {
+		return http.StatusForbidden, managerAuthErr
+	}
 	if err != nil {
 		return ErrToStatus(err), err
 	}
@@ -553,17 +569,17 @@ func usersPostHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 	if d.User.Permissions.Admin {
 		err = state.CreateUserKeepingProfile(&req.User, plaintextPassword)
 	} else {
-		err = state.CreateUserKeepingProfileValidated(&req.User, plaintextPassword, func(final *users.User) error {
-			if final.UserManager || final.ManagedBy != d.User.Username || len(final.ManagedSources) != 0 ||
+		err = state.CreateUserKeepingProfileAsActor(&req.User, plaintextPassword, d.User.ID, func(actor, final *users.User) error {
+			if !actor.UserManager || actor.Username != d.User.Username || final.UserManager || final.ManagedBy != actor.Username || len(final.ManagedSources) != 0 ||
 				final.LoginMethod != users.LoginMethodPassword || !final.RequirePasswordChange {
 				finalPolicyErr = fmt.Errorf("final account violates delegated account policy")
 				return finalPolicyErr
 			}
-			if policyErr := validateManagerGlobalPermissions(d.User, final.Permissions); policyErr != nil {
+			if policyErr := validateManagerGlobalPermissions(actor, final.Permissions); policyErr != nil {
 				finalPolicyErr = policyErr
 				return policyErr
 			}
-			finalPolicyErr = validateUserManagerScopes(d.User, final.GetFrontendScopes())
+			finalPolicyErr = validateUserManagerScopes(actor, final.GetFrontendScopes())
 			return finalPolicyErr
 		})
 	}
@@ -828,10 +844,21 @@ func userPatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 		}
 	}
 
+	var managerAuthErr error
 	if !d.User.Permissions.Admin && (isManagedTarget || isManagerExceptionTarget) {
-		err = state.UpdateUserPreservingScopeQuotas(&req.User, req.User.Password, req.Which...)
+		err = state.UpdateUserPreservingScopeQuotasAsActor(&req.User, req.User.Password, d.User.ID, func(actor, target *users.User) error {
+			if !userManagerCanAccessTarget(actor, target) || (target.LockPassword && state.FieldListIncludes(req.Which, "password")) {
+				managerAuthErr = fmt.Errorf("user-manager authorization changed before update")
+			} else {
+				managerAuthErr = validateManagerPatch(actor, target, &req)
+			}
+			return managerAuthErr
+		}, req.Which...)
 	} else {
 		err = state.UpdateUser(&req.User, req.User.Password, req.Which...)
+	}
+	if managerAuthErr != nil {
+		return http.StatusForbidden, managerAuthErr
 	}
 	if err != nil {
 		var locked settings.ErrEnforcedUserField

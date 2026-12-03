@@ -4,54 +4,85 @@ Status: approved for isolated development; not approved for production deploymen
 
 ## Validation status — 2026-12-03
 
-The PR was rechecked at `95bead9f70377b5a6328d3c75c368e4b120fe846`
-(55 changed files, open draft). Its source tree has no current CI result.
-The eight successful jobs of run 46304226518 belong to `7cd9ebc`, not this tree.
-An unchanged-tree commit `1b1b8eed124b43d12a82041bfc60262f0611d96c` and a
-regular close/reopen of the draft did not start a run. The Actions page explicitly
-reports that GitHub Actions is disabled for this repository and directs the owner
-to GitHub Support. The reason for the disablement has not been established.
+Status: built and exercised in isolation; production installation remains unapproved.
 
-Targeted source review produced two development fixes:
+The initial recheck confirmed the open draft at `95bead9f`, 55 changed files,
+and no CI for that revision. The eight successful jobs of run 46304226518 belong
+to `7cd9ebc`. An unchanged-tree commit `1b1b8eed` and a brief close/reopen did
+not start CI. GitHub's Actions page explicitly reports repository Actions disabled
+and refers the owner to Support; the cause is unknown. No workflow/security
+setting was changed.
 
-- Named API tokens no longer inherit the separate user-manager capability. Their
-  existing global permission-cap behavior is unchanged; ordinary manager sessions
-  retain the role.
-- Manager account creation validates the final account after enforced defaults,
-  source permission defaults, and personal-directory scope expansion, before SQL
-  or cache writes. Conflicting defaults reject creation with 403 instead of
-  silently granting forbidden API/realtime or file permissions.
+The later MSI project record supersedes the older intermediate report: existing
+offline Go 1.27.4/Node 24.23.0 tooling, dependency caches, source snapshot, earlier
+CGO/race tests and synthetic runtime tests were reused. The earlier conclusion
+that no usable test route existed was corrected.
 
-New focused regression tests exercise API/realtime enforcement conflicts through
-the registered HTTP routes, post-default source-permission widening, named-token
-read/PATCH rejection, and retained session access. **These tests have been written
-but have not been executed.** There is no usable Go compiler in the current Work
-environment and repository downloads are restricted. No full build, SQLite/HTTP
-test execution, browser acceptance, or production installation is claimed.
+Targeted fixes in this development iteration:
 
-Remaining security work before acceptance:
+- Named API tokens no longer inherit the separate user-manager capability.
+- Final manager-created accounts are validated after all defaults and scope
+  expansion, before persistence; conflicting enforced privileges cause 403.
+- Source delegation also checks the existing user/group path-rule engine,
+  including denied descendants. It rejects a whole subtree containing a path
+  denied to the manager, without rewriting the existing access rules.
+- Actor role, target ownership/privileges and applicable patch policy are checked
+  again under the user mutation lock for delegated create/PATCH/delete.
+- The directory picker translates manager-relative paths to source scopes and
+  starts new scopes at the manager's own root. Administrators retain unrestricted
+  editor behavior even when the manager flag is also set.
+- Read-only session metadata is removed from manager-created UI payloads so the
+  server does not reject normal account creation.
 
-- Delegation currently compares source scopes and per-source permission bits,
-  but does not incorporate username/group-specific path access rules. For example,
-  denying a manager a subdirectory does not automatically deny a newly created
-  managed username the same directory. Reproduce this against the real access
-  engine, then enforce the manager's effective path boundary without altering
-  existing administrator-authored rules. This is a security blocker, not an
-  accepted first-version limitation.
-- Creation, PATCH, and DELETE authorize actor/target snapshots before the state
-  mutation. Recheck the relevant ownership and role decisions atomically if
-  concurrent administrator changes are supported during delegated mutations.
+Executed checks on the final source overlays (original files verified by Git blob):
 
-Known UI limitation from source inspection: the source picker starts new scopes
-at `/` and uses picker-relative paths directly. Managers whose own scope is a
-subdirectory need proper translation to source-absolute delegated paths; the
-backend currently rejects paths outside their scope. No UI fix or successful
-interactive test is claimed.
+| Check | Result | Scope |
+| --- | --- | --- |
+| Backend regression | 1,214 pass events, 0 failures, 1 skip | Complete web, state, settings and access packages; offline CGO=0 |
+| New and related Vue component tests | 12 passed | Actual user editor methods and existing profile-save tests |
+| Backend build | PASS | Existing analytics/slim profile; no dependency changes |
+| Vite build | PASS | Existing dependency lock and cached packages |
+| Synthetic HTTP runtime | 74/74 PASS | Real login, ownership, create/edit/reset/delete, exception policy, file scopes, quota preservation/enforcement and restart |
+| Combined new backend/frontend smoke | 15/15 PASS | Health, HTML/static asset, real login and restart |
 
-Resume with a usable isolated Go toolchain (module requires Go 1.27) or restored
-repository Actions, run the focused manager/token/state tests, address concrete
-failures, then run the ordinary permission regression. Use synthetic data only.
-The separate MSI rootless smoke-test infrastructure was not changed.
+The skipped test is `TestReserveQuota_accountedBatchAtomicOnFailure` in the
+CGO-disabled state package; this is not a new successful native/race test.
+The new runtime checks include the final mutation guards. Both test servers were
+stopped. No productive account, file, container or Docker engine was modified.
+
+The first frontend build failed because the copied project used a cross-project
+node_modules symlink; the next attempt exposed copied .bin symlinks. Restoring
+the dependency layout, without changing application code or dependencies, yielded
+the successful final build. A backend reporter initially read the wrong log name;
+the existing passing regression log was re-counted without rerunning its tests.
+The original failures and corrected reports remain available in the MSI project.
+
+The isolated development candidate contains the slim binary, new frontend assets
+and evidence. Binary SHA256:
+`08e31a260926fcca499f471a6cb291b6135f898d4054fac426b679758bc904d1`.
+Candidate archive SHA256:
+`aa33add68f4e4acd9c0634d23c77d4a01afebcee35308b36ae87a215a5f76668`.
+
+Limits and deployment preparation:
+
+- This is an isolated native slim build, not a new production Alpine/MuPDF image
+  or a new Docker/browser acceptance run. Existing baseline container/race results
+  are retained as baseline evidence, not relabeled as tests of this iteration.
+- Path-rule delegation is checked when scopes are granted or changed. Later
+  administrator changes to the manager's access rules do not automatically rewrite
+  previously granted managed-account scopes. Review those grants when changing
+  the delegation policy.
+- Forbidden file-permission toggles can still be selected in the editor; the
+  server rejects excess rights. Improving this feedback is a comfort follow-up.
+- Configure actual ownership and delegated sources individually using the existing
+  admin editor; synthetic source/account assignments are not production policy.
+- Before any production switch, build the chosen production image from the reviewed
+  source, inspect real account/source mappings read-only, save a consistent current
+  database/configuration backup and verify a restore path. Retain the quota1 image
+  and restore the paired database/configuration if rolling back. Manager metadata
+  uses existing user-data JSON; no destructive schema migration is introduced.
+- Production installation still requires Dirk's separate approval. No merge or
+  productive release was performed.
 
 ## Goal
 

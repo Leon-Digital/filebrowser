@@ -389,6 +389,10 @@ func UpdateUserPreservingScopeQuotas(user *users.User, plaintextPassword string,
 }
 
 func updateUser(user *users.User, plaintextPassword string, preserveScopeQuotas bool, fields ...string) error {
+	return updateUserGuarded(user, plaintextPassword, preserveScopeQuotas, 0, nil, fields...)
+}
+
+func updateUserGuarded(user *users.User, plaintextPassword string, preserveScopeQuotas bool, actorID uint64, guard UserMutationGuard, fields ...string) error {
 	if err := validatePatchFieldList(fields...); err != nil {
 		return err
 	}
@@ -402,6 +406,9 @@ func updateUser(user *users.User, plaintextPassword string, preserveScopeQuotas 
 	storedSnapshot, err := loadExistingUserLocked(user)
 	if err != nil {
 		return fmt.Errorf("user %s not found in cache", user.Username)
+	}
+	if err := checkUserMutationGuardLocked(actorID, storedSnapshot, guard); err != nil {
+		return err
 	}
 	existingUser := cloneUserPtr(storedSnapshot)
 
@@ -773,6 +780,10 @@ func findFieldByJSONTag(t reflect.Type, jsonTag string) string {
 
 // DeleteUser deletes a user by stable numeric id (non-zero).
 func DeleteUser(id uint64) error {
+	return deleteUserGuarded(id, 0, nil)
+}
+
+func deleteUserGuarded(id, actorID uint64, guard UserMutationGuard) error {
 	if id == 0 {
 		return fmt.Errorf("user not found in state")
 	}
@@ -782,6 +793,9 @@ func DeleteUser(id uint64) error {
 	user, err := loadExistingUserLocked(&users.User{ID: id})
 	if err != nil {
 		return fmt.Errorf("user not found in state")
+	}
+	if err := checkUserMutationGuardLocked(actorID, user, guard); err != nil {
+		return err
 	}
 
 	if err := removeUserAccess(user.Username); err != nil {

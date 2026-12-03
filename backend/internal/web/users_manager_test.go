@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
+	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
 )
 
 func TestValidateManagerCreatePayloadRejectsProtectedFields(t *testing.T) {
@@ -161,9 +162,17 @@ func setUserManagerTestSources(t *testing.T) {
 		"/folder":        {Path: "/folder", Name: "folder", DefaultUserScope: "/"},
 	}
 	byName := map[string]users.SourceInfo{}
+	previousMap := settings.Config.Server.SourceMap
+	testMap := make(map[string]*settings.Source, len(previousMap)+len(sources))
+	for key, value := range previousMap {
+		testMap[key] = value
+	}
 	for _, source := range sources {
 		byName[source.Name] = source
+		testMap[source.Path] = &settings.Source{Path: source.Path, Name: source.Name}
 	}
+	settings.Config.Server.SourceMap = testMap
+	t.Cleanup(func() { settings.Config.Server.SourceMap = previousMap })
 	users.SetSourceConfig(&users.SourceConfigProvider{
 		GetSourceByPath: func(path string) (users.SourceInfo, bool) {
 			source, ok := sources[path]

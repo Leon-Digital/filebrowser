@@ -426,7 +426,7 @@ export default {
       return state.user;
     },
     isUserManager() {
-      return !!this.stateUser.userManager;
+      return !this.stateUser.permissions?.admin && !!this.stateUser.userManager;
     },
     canManageUsers() {
       return !!this.stateUser.permissions?.admin || this.isUserManager;
@@ -517,7 +517,7 @@ export default {
           }
           return {
             name,
-            scope: "/",
+            scope: this.sourceScopeBase(name),
             permissions: undefined,
             permissionsExplicit: false,
           };
@@ -600,6 +600,18 @@ export default {
     },
   },
   methods: {
+    sourceScopeBase(sourceName) {
+      if (!this.isUserManager) return "/";
+      const own = (this.stateUser.scopes || []).find((scope) => scope.name === sourceName);
+      return this.normalizeScopeForApi(own?.scope).replace(/\/+$/, "") || "/";
+    },
+    scopePickerPath(source) {
+      const scope = this.normalizeScopeForApi(source.scope);
+      const base = this.sourceScopeBase(source.name);
+      if (base === "/") return scope;
+      if (scope === base) return "/";
+      return scope.startsWith(`${base}/`) ? scope.slice(base.length) : "/";
+    },
     sourceIndexingDisabled(sourceName) {
       return Boolean(state.sources.info?.[sourceName]?.indexingDisabled);
     },
@@ -1354,6 +1366,7 @@ export default {
             "tokens", "apiKeys", "totpSecret", "totpNonce", "passkeyCredentials",
             "pinnedItems", "lockPassword", "disableSettings", "disableUpdateNotifications",
             "showAdvancedProfile", "userManager", "managedBy", "managedSources",
+            "effectiveToolAccess", "declinedDefaultSources",
           ]) {
             delete payload[field];
           }
@@ -1486,10 +1499,7 @@ export default {
       const selectionContextId = `user-scope-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
       this.pendingScopeSelectionContextId = selectionContextId;
       this.pendingScopeSourceName = source.name;
-      const initialPath =
-        source.scope && typeof source.scope === "string" && source.scope.length > 0
-          ? source.scope
-          : "/";
+      const initialPath = this.scopePickerPath(source);
       mutations.showPrompt({
         name: "pathPicker",
         props: {
@@ -1523,7 +1533,9 @@ export default {
       if (!sourceName || typeof data.path !== "string") {
         return;
       }
-      const path = data.path;
+      const base = this.sourceScopeBase(sourceName);
+      const relative = data.path.replace(/^\/+/, "");
+      const path = base === "/" ? data.path : (relative ? `${base}/${relative}` : base);
       this.selectedSources = this.selectedSources.map((source) =>
         source.name === sourceName ? { ...source, scope: path } : source
       );
