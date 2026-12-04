@@ -1,4 +1,5 @@
 import copy
+import gzip
 import io
 import json
 import tarfile
@@ -26,6 +27,9 @@ class CandidateImageTests(unittest.TestCase):
         archive,evidence=build.assemble(self.files,self.app,base_id=self.base_id,binary_sha=self.binary_sha)
         repeated,_=build.assemble(self.files,self.app,base_id=self.base_id,binary_sha=self.binary_sha)
         self.assertEqual(archive,repeated)
+        packed=build.compressed(archive)
+        self.assertEqual(packed,build.compressed(repeated))
+        self.assertEqual(gzip.decompress(packed),archive)
         files=build.archive_files(archive)
         descriptor=json.loads(files['index.json'])['manifests'][0]
         manifest_bytes=files['blobs/sha256/'+descriptor['digest'].split(':')[1]]

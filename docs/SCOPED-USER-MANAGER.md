@@ -202,3 +202,27 @@ No application backend/frontend changes are made in this completion round, and n
 The original quota1 production build used CGO/MuPDF, whereas the currently tested backend is Slim/CGO-disabled. Retaining FFmpeg and the base filesystem does not restore MuPDF features in that binary. This difference remains an explicit production-candidate limitation to resolve or assess before installation. The existing binary's internal version text also remains qsm-review, with identity established by its code/content hashes and image labels.
 
 The exact archived stable input (Actions run 46144595831, artifact 15262858909) was downloaded and verified: ZIP SHA256 `3a96687e04c42ac7617f34f1e740b4cf7d77e5705f3a28ebf08b39685fac02e1`, base image ID `sha256:4032e9fbb632fab82c409fb9c30a0481ab048753520f760b4a7ea05ea83bcca2`, matching the read-only production image identity. Actual final image assembly/runtime verification and authenticated real-account/source mapping are still pending local access/transfer. No image ID, deployment or completed production readiness is claimed prematurely. The private operational README contains the install/consistent-backup/rollback draft; no real user data, passwords or private operational configuration is published here. PR remains draft and unmerged, and production is unchanged.
+
+
+### Complete static candidate build (4 December 2026)
+
+The earlier CGO/MuPDF gap is resolved at build/test level. The same application revision `51e7efb8529cde4a75f8958d5fe4005141849ed1` was reconstructed from existing sources and overlays: all 604 tracked Go/module files matched canonical Git blob IDs. Existing offline go-fitz v1.28.3 and SQLite-CGO dependencies were verified against go.sum; existing compiler components were staged without installing packages or expanding permissions.
+
+A full static CGO=1 build with `analytics,mupdf,netgo,osusergo` passed, using Go 1.27.4 and existing GCC 14. The focused profile/authorization groups, one existing manager-creation test that excludes foreign default-enabled sources, and a real synthetic PDF-to-JPEG render passed: 30 pass events including subtests, not 30 independent test functions. Version execution and absence of an ELF interpreter were checked. This uses static glibc rather than the original musl build, so actual Alpine image startup remains a required packaging check. The new synthetic PDF fixture is under `verification/scoped-candidate/preview_mupdf_candidate_test.go.fixture`; it was added via a Go overlay without changing the application sources. No broad regression or frontend rebuild was performed.
+
+The final full candidate preserves the verified quota1 runtime layers/configuration and all 80 previously tested V4 frontend files. Only the application binary differs from the V4 lab rootfs. The packager now uses deterministic gzip and publishes complete files atomically, staying within the existing job file limit. Three focused packaging tests passed, including gzip round-trip and tampered-input/path rejection. A preliminary Slim archive is superseded and must not be used for installation.
+
+| Artifact | Verified identity |
+| --- | --- |
+| Tag | leon/filebrowser:v2.1.0-stable-quota1-qsm1 |
+| Full binary SHA256 | 64aab5cc41fa51d9e69eba4f816877a02f55bd63184500e722506841c94ea25b |
+| Full rootfs SHA256 | fee478fbf69963677a3926a21d3092921998d42ae28539f510e7330e5535c028 |
+| Image ID | sha256:4344d919ea28cbe7edd0be4eb3b518632c7e40726fe519fc026adcc2066dbf1b |
+| OCI manifest digest | sha256:252a12f8f111c3f9cfa9a4b7b012f5c0d2a828752af3cee7e5047add850b6ba5 |
+| Compressed archive SHA256 | b3f8a335c05d7f746599655ecf4fbc0b430d37aa9954e63f84b8199dcc88b080 |
+| Compressed archive size | 90,496,784 bytes |
+| Registry RepoDigest | None; no registry push |
+
+Assembly completed successfully twice with identical output bytes. These values identify a built and archive-verified candidate; no final-image container startup or production installation is claimed yet. A narrowly scoped automatic rootless image smoke is prepared privately: health, synthetic admin login/account readback, served frontend content identity, media tools and binary revision, followed by stopping only its own container and removing only its own loopback forwarding. Ten adapted isolation/ownership guards passed in addition to the three packaging tests; no Docker objects are deleted.
+
+Authenticated production UI inspection and a filtered local configuration inventory have now been performed read-only. Private account/source mapping and the consistent-backup/install/rollback plan were updated on the operator's system. No actual user details or private paths are published in this repository. Remaining before readiness recommendation: the isolated final-image runtime result, then the separately authorized production preflight and installation decision. Login names remain fixed as the explicitly allowed interim limitation. PR remains draft/unmerged; production remains unchanged.

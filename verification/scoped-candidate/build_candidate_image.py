@@ -6,17 +6,20 @@ and frontend. The default CLI pins both input archives and the source revision.
 """
 import copy
 import datetime
+import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path, PurePosixPath
 import tarfile
+import tempfile
 import zipfile
 
 BASE_ZIP_SHA = '3a96687e04c42ac7617f34f1e740b4cf7d77e5705f3a28ebf08b39685fac02e1'
 BASE_ID = '4032e9fbb632fab82c409fb9c30a0481ab048753520f760b4a7ea05ea83bcca2'
-ROOTFS_SHA = 'ba6d728415fd8d3ebe608c35d7f04518fcc17dfa2ca66edcc9cf42a94ffd2dd4'
-BINARY_SHA = '051b8755fe3086db6b20e879143e2b90cb68307a9d184599993220b362c1f165'
+ROOTFS_SHA = 'fee478fbf69963677a3926a21d3092921998d42ae28539f510e7330e5535c028'
+BINARY_SHA = '64aab5cc41fa51d9e69eba4f816877a02f55bd63184500e722506841c94ea25b'
 REVISION = '51e7efb8529cde4a75f8958d5fe4005141849ed1'
 TAG = 'leon/filebrowser:v2.1.0-stable-quota1-qsm1'
 CREATED = '2026-12-03T22:00:00Z'
@@ -27,6 +30,30 @@ def sha(data):
 
 def encoded(obj):
     return json.dumps(obj, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()
+
+def compressed(image):
+    stream = io.BytesIO()
+    with gzip.GzipFile(fileobj=stream, mode='wb', filename='', mtime=0, compresslevel=6) as output:
+        output.write(image)
+    return stream.getvalue()
+
+def publish(path, data):
+    """Publish a complete file exclusively; never leave a partial final name."""
+    import resource
+    limit = resource.getrlimit(resource.RLIMIT_FSIZE)[0]
+    if limit != resource.RLIM_INFINITY and len(data) > limit:
+        raise ValueError('artifact exceeds existing job file-size limit')
+    fd, temporary = tempfile.mkstemp(prefix='.' + path.name + '-', suffix='.incomplete', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as output:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        if sha(Path(temporary).read_bytes()) != sha(data):
+            raise ValueError('artifact writeback mismatch')
+        os.link(temporary, path)  # Fails safely if the destination already exists.
+    finally:
+        os.unlink(temporary)  # Only the temporary file created by this call.
 
 def add(tar, name, data, mode=0o644, uid=0, gid=0):
     info = tarfile.TarInfo(name)
@@ -100,7 +127,7 @@ def assemble(base_files, app_files, *, base_id=BASE_ID, binary_sha=BINARY_SHA):
                    'org.opencontainers.image.version': 'v2.1.0-stable-quota1-qsm1',
                    'org.opencontainers.image.base.name': 'leon/filebrowser:v2.1.0-stable-quota1',
                    'de.leon.quantum.base-image-id': 'sha256:' + base_id,
-                   'de.leon.quantum.limitations': 'immutable-logins; tested-slim-backend; production-approval-required'})
+                   'de.leon.quantum.limitations': 'immutable-logins; static-cgo-mupdf; production-approval-required'})
     if base_manifest_digest is not None:
         labels['org.opencontainers.image.base.digest'] = base_manifest_digest
     config_data = encoded(new_cfg)
@@ -143,6 +170,8 @@ def main():
     parser.add_argument('tested_rootfs', type=Path)
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
+    if not args.output.name.endswith('.tar.gz'):
+        raise SystemExit('COMPRESSED_TAR_OUTPUT_REQUIRED')
     base_zip, rootfs = args.base_zip.read_bytes(), args.tested_rootfs.read_bytes()
     if sha(base_zip) != BASE_ZIP_SHA or sha(rootfs) != ROOTFS_SHA:
         raise SystemExit('INPUT_HASH_MISMATCH')
@@ -152,7 +181,6 @@ def main():
         base = archive_files(archive.read('stable-quota-image.tar'))
     app = archive_files(rootfs)
     image, evidence = assemble(base, app)
-    evidence['archive_sha256'], evidence['archive_bytes'] = sha(image), len(image)
     # Verify a second assembly byte-for-byte, rather than repeat compilers/tests.
     again, second = assemble(base, app)
     if image != again:
@@ -162,11 +190,14 @@ def main():
     entry = json.loads(files['index.json'])['manifests'][0]
     assert sha(files['blobs/sha256/' + entry['digest'].split(':')[1]]) == entry['digest'].split(':')[1]
     assert sha(files['blobs/sha256/' + evidence['image_id'].split(':')[1]]) == evidence['image_id'].split(':')[1]
-    with args.output.open('xb') as f:
-        f.write(image)
-    evidence_path = args.output.with_suffix('.json')
-    with evidence_path.open('x') as f:
-        json.dump(evidence, f, indent=2); f.write('\n')
+    packed = compressed(image)
+    if compressed(again) != packed or gzip.decompress(packed) != image:
+        raise SystemExit('COMPRESSED_ARCHIVE_MISMATCH')
+    evidence.update(archive_sha256=sha(packed), archive_bytes=len(packed),
+                    uncompressed_bytes=len(image), archive_format='gzip-compressed Docker/OCI tar')
+    publish(args.output, packed)
+    evidence_path = args.output.with_name(args.output.name[:-7] + '.json')
+    publish(evidence_path, json.dumps(evidence, indent=2).encode() + b'\n')
     print(json.dumps(evidence, indent=2))
 
 if __name__ == '__main__':
