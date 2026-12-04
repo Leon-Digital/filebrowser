@@ -175,4 +175,71 @@ func TestUserManagerHTTPExceptionAllowsScopedAccountManagement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if field == "api" && !after.Permissions.A
+			if field == "api" && !after.Permissions.Api {
+				t.Fatal("API privilege was removed by the manager")
+			}
+			if field == "realtime" && !after.Permissions.Realtime {
+				t.Fatal("realtime privilege was removed by the manager")
+			}
+		})
+	}
+
+	t.Run("other manager cannot read edit or delete the exception", func(t *testing.T) {
+		rec := performUserManagerHTTPTestRequest(t, router, http.MethodGet,
+			"/api/users?username=dirk.mueller", "", otherManagerToken, "")
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("other manager GET status=%d body=%s; want 403", rec.Code, rec.Body.String())
+		}
+		rec = performUserManagerHTTPTestRequest(t, router, http.MethodPatch,
+			"/api/users?username=dirk.mueller", `{"which":["locale"],"data":{"locale":"fr"}}`, otherManagerToken, "other-password")
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("other manager PATCH status=%d body=%s; want 403", rec.Code, rec.Body.String())
+		}
+		rec = performUserManagerHTTPTestRequest(t, router, http.MethodDelete,
+			"/api/users?username=dirk.mueller", "", otherManagerToken, "other-password")
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("other manager DELETE status=%d body=%s; want 403", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("delete requires password confirmation and then succeeds", func(t *testing.T) {
+		rec := performUserManagerHTTPTestRequest(t, router, http.MethodDelete,
+			"/api/users?username=dirk.mueller", "", managerToken, "")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("DELETE without password status=%d body=%s; want 401", rec.Code, rec.Body.String())
+		}
+		if _, err := state.GetUserByUsername("dirk.mueller"); err != nil {
+			t.Fatalf("account was deleted without confirmation: %v", err)
+		}
+		rec = performUserManagerHTTPTestRequest(t, router, http.MethodDelete,
+			"/api/users?username=dirk.mueller", "", managerToken, "manager-password")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("DELETE with confirmation status=%d body=%s; want 200", rec.Code, rec.Body.String())
+		}
+		if _, err := state.GetUserByUsername("dirk.mueller"); err == nil {
+			t.Fatal("exception account still exists after authorized deletion")
+		}
+	})
+}
+
+func TestUserManagerHTTPRoutesRequireSessionAuthentication(t *testing.T) {
+	setupTestEnv(t)
+	router := newUserManagerHTTPTestRouter(t)
+
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{method: http.MethodGet, path: "/api/users"},
+		{method: http.MethodPost, path: "/api/users", body: `{"data":{"username":"anonymous-created"}}`},
+	} {
+		t.Run(tc.method+"_"+tc.path, func(t *testing.T) {
+			rec := performUserManagerHTTPTestRequest(t, router, tc.method, tc.path, tc.body, "", "")
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("%s %s without a session returned %d body=%s; want 401",
+					tc.method, tc.path, rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
