@@ -98,7 +98,7 @@ func TestUserManagerAPIHandlersProtectExceptionAndUnassignedAccounts(t *testing.
 		FrontendUser: users.FrontendUser{Username: "dirk-owned"},
 	}, "other-password")
 
-	body := []byte(`{"which":["permissions"],"data":{"permissions":{"share":false}}}`)
+	body := []byte(`{"which":["permissions"],"data":{"permissions":{"admin":true}}}`)
 	req := httptest.NewRequest(http.MethodPatch, "/api/users?username=dirk.mueller", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	status, err := userPatchHandler(rec, req, &Context{User: manager})
@@ -106,16 +106,23 @@ func TestUserManagerAPIHandlersProtectExceptionAndUnassignedAccounts(t *testing.
 		t.Fatalf("exception permissions patch status=%d err=%v want 403", status, err)
 	}
 
-	for _, username := range []string{"dirk.mueller", "dirk-owned"} {
-		t.Run("delete_"+username, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodDelete, "/api/users?username="+username, nil)
-			rec := httptest.NewRecorder()
-			status, err := userDeleteHandler(rec, req, &Context{User: manager})
-			if status != http.StatusForbidden {
-				t.Fatalf("delete status=%d err=%v want 403", status, err)
-			}
-		})
-	}
+	t.Run("exception deletion requires actor password confirmation", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodDelete, "/api/users?username=dirk.mueller", nil)
+		rec := httptest.NewRecorder()
+		status, err := userDeleteHandler(rec, req, &Context{User: manager})
+		if status != http.StatusUnauthorized {
+			t.Fatalf("exception delete without confirmation status=%d err=%v want 401", status, err)
+		}
+	})
+	t.Run("unassigned account still cannot be deleted", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodDelete, "/api/users?username=dirk-owned", nil)
+		req.Header.Set("X-Password", "manager-password")
+		rec := httptest.NewRecorder()
+		status, err := userDeleteHandler(rec, req, &Context{User: manager})
+		if status != http.StatusForbidden {
+			t.Fatalf("unassigned delete status=%d err=%v want 403", status, err)
+		}
+	})
 }
 
 

@@ -326,6 +326,8 @@ const PROFILE_SNAPSHOT_FIELDS = [
   "newFileTemplate",
 ];
 
+const TOM_DIRK_EXCEPTION_SOURCES = ["Tom", "Gemeinsam", "Firma (Tom)"];
+
 export default {
   name: "user-edit",
   components: {
@@ -446,20 +448,24 @@ export default {
         && !this.user.userManager
         && !this.user.permissions?.admin;
     },
+    isManagerExceptionTarget() {
+      return this.isUserManager
+        && this.stateUser.username === "tom"
+        && this.user.username === "dirk.mueller"
+        && !this.user.managedBy
+        && !this.user.userManager
+        && !this.user.permissions?.admin;
+    },
     canEditScopes() {
       if (this.stateUser.permissions?.admin) return true;
-      // Managers must be able to assign an allowed source when creating an account.
-      // Existing accounts remain limited to accounts they own; the Dirk exception
-      // is intentionally read-only for scopes and file permissions.
       return this.isUserManager
-        && (this.isNew || this.isManagedTarget)
-        && this.user.username !== "dirk.mueller";
+        && (this.isNew || this.isManagedTarget || this.isManagerExceptionTarget);
     },
     canDeleteTarget() {
       if (this.isNew || this.user.username === this.stateUser.username) return false;
       if (this.stateUser.permissions?.admin) return true;
-      return this.isManagedTarget && this.user.username !== "dirk.mueller" &&
-        !this.user.userManager && !this.user.permissions?.admin;
+      return (this.isManagedTarget || this.isManagerExceptionTarget)
+        && !this.user.userManager && !this.user.permissions?.admin;
     },
     noSourcesPlaceholder() {
       return this.$t("general.sources", {
@@ -486,11 +492,15 @@ export default {
       const delegatedSources = new Set(
         Array.isArray(this.stateUser.managedSources) ? this.stateUser.managedSources : []
       );
+      const exceptionSources = new Set(TOM_DIRK_EXCEPTION_SOURCES);
       return (this.sourceList || [])
         .filter((source) => {
           if (!this.isUserManager) return true;
           if (source.path === "/folder" || String(source.name || "").toLowerCase() === "folder") {
             return false;
+          }
+          if (this.isManagerExceptionTarget) {
+            return exceptionSources.has(source.name);
           }
           return delegatedSources.has(source.name);
         })
@@ -994,8 +1004,13 @@ export default {
       if (this.stateUser.permissions.admin) {
         this.sourceList = await settingsApi.get("sources");
       } else if (this.isUserManager) {
-        const managed = new Set(this.stateUser.managedSources || []);
-        this.sourceList = (this.stateUser.scopes || []).filter((source) => managed.has(source.name));
+        if (this.isManagerExceptionTarget) {
+          const allowed = new Set(TOM_DIRK_EXCEPTION_SOURCES);
+          this.sourceList = (this.stateUser.scopes || []).filter((source) => allowed.has(source.name));
+        } else {
+          const managed = new Set(this.stateUser.managedSources || []);
+          this.sourceList = (this.stateUser.scopes || []).filter((source) => managed.has(source.name));
+        }
       } else {
         this.sourceList = this.user.scopes || [];
       }

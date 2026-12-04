@@ -42,16 +42,20 @@ func userManagerOwnsTarget(actor, target *users.User) bool {
 		target.ManagedBy == actor.Username
 }
 
-// userManagerCanAccessTarget includes the one explicitly agreed exception.
-// It grants Tom access to edit dirk.mueller's account, but does not make that
-// account owned by Tom and therefore does not grant deletion rights.
-func userManagerCanAccessTarget(actor, target *users.User) bool {
-	if userManagerOwnsTarget(actor, target) {
-		return true
-	}
+// isTomDirkException identifies the one account Tom may manage outside his
+// ordinary ManagedBy assignments. The account remains unowned by Tom.
+func isTomDirkException(actor, target *users.User) bool {
 	return actor != nil && target != nil && actor.UserManager &&
 		actor.Username == "tom" && target.Username == "dirk.mueller" &&
-		!target.Permissions.Admin && !target.UserManager
+		target.ManagedBy == "" && !target.Permissions.Admin && !target.UserManager
+}
+
+func userManagerCanAccessTarget(actor, target *users.User) bool {
+	return userManagerOwnsTarget(actor, target) || isTomDirkException(actor, target)
+}
+
+func tomDirkExceptionSourceAllowlist() []string {
+	return []string{"Tom", "Gemeinsam", "Firma (Tom)"}
 }
 
 // validateManagerCreatePayload rejects backend-only and secret-bearing fields
@@ -225,6 +229,33 @@ func validateUserManagerScopes(manager *users.User, requested []users.FrontendSc
 	return nil
 }
 
+// validateTomDirkExceptionScopes gives the explicit exception a fixed source
+// allowlist and fixed canonical source paths. It still retains the manager's
+// own path and per-source permission ceilings.
+func validateTomDirkExceptionScopes(actor *users.User, requested []users.FrontendScope) error {
+	if actor == nil || !actor.UserManager || actor.Username != "tom" {
+		return fmt.Errorf("the Tom-to-Dirk exception is not authorized")
+	}
+	expectedPaths := map[string]string{
+		"Tom": "/nas-tom",
+		"Gemeinsam": "/nas-gemeinsam",
+		"Firma (Tom)": "/nas-firma-tom",
+	}
+	for _, scope := range requested {
+		expectedPath, allowed := expectedPaths[scope.Name]
+		if !allowed {
+			return fmt.Errorf("source %q is not allowed for the Tom-to-Dirk exception", scope.Name)
+		}
+		source, ok := users.ResolveSourceKey(scope.Name)
+		if !ok || source.Path != expectedPath {
+			return fmt.Errorf("approved source %q must resolve to %q", scope.Name, expectedPath)
+		}
+	}
+	delegated := *actor
+	delegated.ManagedSources = tomDirkExceptionSourceAllowlist()
+	return validateUserManagerScopes(&delegated, requested)
+}
+
 func markManagerScopePermissionsConfigured(scopes []users.FrontendScope) {
 	for i := range scopes {
 		if scopes[i].Permissions == nil {
@@ -333,36 +364,35 @@ func validateManagerPatch(actor, target *users.User, req *UserRequest) error {
 	} else if state.FieldListIncludes(req.Which, "requirePasswordChange") && !req.User.RequirePasswordChange {
 		return fmt.Errorf("user managers cannot remove a required password change")
 	}
-	if target.Username == "dirk.mueller" {
-		for _, field := range req.Which {
-			if field == "scopes" || field == "permissions" {
-				return fmt.Errorf("the Firma (Tom) read-only access policy for dirk.mueller is locked")
-			}
+	exception := isTomDirkException(actor, target)
+	if state.FieldListIncludes(req.Which, "scopes") {
+		// Quotas in a PATCH may only be unchanged echoes. Validate file
+		// delegation independently, then compare with the stored quota policy.
+		scopePermissions := append([]users.FrontendScope(nil), req.User.FrontendScopes...)
+		for i := range scopePermissions {
+			scopePermissions[i].Quota = nil
 		}
-	} else {
-		if state.FieldListIncludes(req.Which, "scopes") {
-			// Quotas in a PATCH may only be unchanged echoes. Validate file
-			// delegation independently, then compare with the stored quota policy.
-			scopePermissions := append([]users.FrontendScope(nil), req.User.FrontendScopes...)
-			for i := range scopePermissions {
-				scopePermissions[i].Quota = nil
-			}
-			if err := validateUserManagerScopes(actor, scopePermissions); err != nil {
-				return err
-			}
-			backend, err := users.APIScopesToBackend(req.User.FrontendScopes)
-			if err != nil {
-				return err
-			}
-			if err := state.PreserveManagedScopeQuotas(target.BackendScopes, backend); err != nil {
-				return err
-			}
-			markManagerScopePermissionsConfigured(req.User.FrontendScopes)
+		validateScopes := validateUserManagerScopes
+		if exception {
+			validateScopes = validateTomDirkExceptionScopes
 		}
-		if state.FieldListIncludes(req.Which, "permissions") {
-			if err := validateManagerGlobalPermissions(actor, req.User.Permissions); err != nil {
-				return err
-			}
+		if err := validateScopes(actor, scopePermissions); err != nil {
+			return err
+		}
+		backend, err := users.APIScopesToBackend(req.User.FrontendScopes)
+		if err != nil {
+			return err
+		}
+		if err := state.PreserveManagedScopeQuotas(target.BackendScopes, backend); err != nil {
+			return err
+		}
+		markManagerScopePermissionsConfigured(req.User.FrontendScopes)
+	}
+	if state.FieldListIncludes(req.Which, "permissions") {
+		// The same global-permission ceiling applies to the exception: no
+		// admin/API/realtime escalation and no deprecated global file rights.
+		if err := validateManagerGlobalPermissions(actor, req.User.Permissions); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -434,7 +464,7 @@ func userGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, er
 		var visible []users.FrontendUser
 		for _, fe := range userListFE {
 			if d.User.UserManager && ((fe.Username != d.User.Username && fe.ManagedBy == d.User.Username && !fe.Permissions.Admin && !fe.UserManager) ||
-				(d.User.Username == "tom" && fe.Username == "dirk.mueller" && !fe.Permissions.Admin && !fe.UserManager)) {
+				(d.User.Username == "tom" && fe.Username == "dirk.mueller" && fe.ManagedBy == "" && !fe.Permissions.Admin && !fe.UserManager)) {
 				visible = append(visible, fe)
 			} else if !d.User.UserManager && fe.Username == d.User.Username {
 				visible = append(visible, fe)
@@ -475,13 +505,8 @@ func userDeleteHandler(w http.ResponseWriter, r *http.Request, d *Context) (int,
 		return http.StatusForbidden, fmt.Errorf("cannot delete your own user")
 	}
 
-	if !d.User.Permissions.Admin {
-		if !userManagerOwnsTarget(d.User, &uVal) {
-			return http.StatusForbidden, fmt.Errorf("user manager may only delete accounts assigned to them")
-		}
-		if uVal.Username == "dirk.mueller" {
-			return http.StatusForbidden, fmt.Errorf("the dirk.mueller exception grants edit access, not deletion")
-		}
+	if !d.User.Permissions.Admin && !userManagerOwnsTarget(d.User, &uVal) && !isTomDirkException(d.User, &uVal) {
+		return http.StatusForbidden, fmt.Errorf("user manager may only delete accounts assigned to them or the explicit Dirk exception")
 	}
 
 	status, err := verifyActorPasswordForUserActions(r, d)
@@ -495,7 +520,7 @@ func userDeleteHandler(w http.ResponseWriter, r *http.Request, d *Context) (int,
 		err = state.DeleteUser(givenUserId)
 	} else {
 		err = state.DeleteUserAsActor(givenUserId, d.User.ID, func(actor, target *users.User) error {
-			if !userManagerOwnsTarget(actor, target) || target.Username == "dirk.mueller" {
+			if !userManagerCanAccessTarget(actor, target) {
 				managerAuthErr = fmt.Errorf("user-manager authorization changed before deletion")
 			}
 			return managerAuthErr
@@ -788,7 +813,7 @@ func userPatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 	}
 	isSelf := targetUsername == d.User.Username
 	isManagedTarget := userManagerOwnsTarget(d.User, &uValue)
-	isManagerExceptionTarget := d.User.UserManager && d.User.Username == "tom" && uValue.Username == "dirk.mueller" && !uValue.Permissions.Admin && !uValue.UserManager
+	isManagerExceptionTarget := isTomDirkException(d.User, &uValue)
 	if !d.User.Permissions.Admin && !isSelf && !isManagedTarget && !isManagerExceptionTarget {
 		return http.StatusForbidden, nil
 	}

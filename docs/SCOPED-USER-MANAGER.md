@@ -95,7 +95,7 @@ Add a distinct, server-enforced user-management capability to FileBrowser Quantu
 - Tom receives the dedicated user-manager capability, not `permissions.admin`.
 - Tom may create accounts. Newly created accounts are automatically assigned to Tom as their manager.
 - Tom may list, inspect, edit and delete accounts assigned to him.
-- The existing account `dirk.mueller` is an explicit exception: Tom may inspect and edit it, but the exception does not grant ownership of other Dirk-created accounts.
+- The existing account `dirk.mueller` is an explicit exception: Tom may inspect, edit and delete it within its separate source and permission limits; it remains unowned by Tom and grants no access to other Dirk-created accounts.
 - Tom may not manage global administrator accounts, other user-manager accounts, or accounts assigned to Dirk.
 - A manager cannot grant or change the user-manager role, manager ownership, managed-source allowlist, global administrator, API, or realtime privileges.
 - Tom cannot access or change global Quantum settings, source definitions, defaults, activity administration, groups, or server configuration.
@@ -106,8 +106,8 @@ Add a distinct, server-enforced user-management capability to FileBrowser Quantu
 - Every requested scope must be a descendant of a scope the manager himself can access. Path traversal, sibling paths, unknown sources, and unassigned sources are rejected server-side.
 - File permissions granted to a managed account may not exceed the manager's own effective permissions for that source.
 - The test source `/folder` is not eligible for management.
-- Initial intended source allowlist for Tom: `/nas-gemeinsam` and `/nas-firma-tom`. This is a proposed initial configuration only; it must be confirmed against the actual user scopes and source configuration before activation. Current read-only container details show bind mounts `/nas-dirk`, `/nas-gemeinsam`, `/nas-firma-tom`, `/nas-tom`, and `/folder`; a separate structure diagnostic omitted `/nas-tom`, so the inventory is inconsistent. `/nas-tom` remains excluded from the manager allowlist until this discrepancy is reconciled. A bind mount alone does not grant management authority.
-- The special account `dirk.mueller` retains its existing access policy: only `Firma (Tom)`, view and download enabled, modify/create/delete disabled. Tom may administer its account/password but may not widen its source scope or file permissions. Tom may not delete this exception account.
+- Initial intended source allowlist for Tom's ordinary managed accounts remains `/nas-gemeinsam` and `/nas-firma-tom`. The explicit `dirk.mueller` exception has a separate display-name allowlist: `Tom`, `Gemeinsam` and `Firma (Tom)`. This exception does not widen Tom's ordinary `ManagedSources`. The code requires exact canonical mappings `Tom` → `/nas-tom`, `Gemeinsam` → `/nas-gemeinsam` and `Firma (Tom)` → `/nas-firma-tom`; mismatches fail closed. The actual production mapping must still be rechecked before deployment because the earlier inventory disagreed about `/nas-tom`.
+- The special account `dirk.mueller` may be assigned only `Tom`, `Gemeinsam` and `Firma (Tom)`. `Dirk` and `/folder` remain excluded. Tom may edit subpaths and all five source-specific file permissions, subject to his own corresponding source scope and effective file-permission ceilings. Administrator, API and realtime privileges remain blocked; the existing global-share rule still applies (Tom cannot grant share permission he does not already have). Tom may delete this account only after confirming his own password.
 
 ## Global account privileges for manager-created accounts
 
@@ -135,7 +135,7 @@ Add a distinct, server-enforced user-management capability to FileBrowser Quantu
 1. Admin behavior remains unchanged.
 2. Manager can create, list, read, update and delete an account owned by that manager.
 3. Manager cannot list/read/update/delete accounts owned by Dirk or another manager.
-4. Manager can update `dirk.mueller` but cannot delete it or alter its source scope/file permissions.
+4. Tom can update `dirk.mueller` only within the fixed `Tom`/`Gemeinsam`/`Firma (Tom)` source allowlist, can edit subpaths and source-specific file rights within his own ceilings, and can delete it after password confirmation.
 5. Manager cannot self-promote, create another manager, create an admin, or grant API/realtime permissions.
 6. Manager cannot assign `/folder`, an unassigned source, a scope outside its own scope, or a path-traversal scope.
 7. Manager cannot grant file permissions beyond their own permissions.
@@ -240,3 +240,17 @@ Authenticated production UI inspection and a filtered local configuration invent
 Recommendation: the identified candidate is suitable for a controlled deployment subject to the operator's separate explicit approval, fresh consistent backup and final active-Compose/mount preflight. No further routine test campaign is required for this unchanged candidate, and these technical suites are not run for every new user account; individual ownership, source/path and file-right assignments still require checking.
 
 Login names remain fixed as the explicitly allowed interim limitation; username renaming is not implemented. The successful earlier manual profile-browser run and this automatic final-image API/content check are separate evidence. PR remains draft/unmerged; production remains unchanged and is neither installed nor approved by this result.
+
+### Expanded Tom → Dirk exception (2026-12-04)
+
+This section supersedes the earlier read-only restriction for `dirk.mueller`. It applies only to the exact user-manager account `tom` and the exact target account `dirk.mueller`; the target remains unowned (`ManagedBy` stays empty).
+
+- Tom can edit the target's existing regular profile and password fields, assign or change individual source scopes, set subpaths and source-specific file permissions, and delete the account.
+- The exception source allowlist is exactly `Tom`, `Gemeinsam` and `Firma (Tom)`. `Dirk`, `folder` and every other source are rejected server-side.
+- The names must resolve to the exact canonical paths `/nas-tom`, `/nas-gemeinsam` and `/nas-firma-tom`; a requested source with an unexpected mapping is rejected. Source paths are also bounded by Tom's own corresponding backend scopes, and per-source permissions remain capped by Tom's effective permissions.
+- Global administrator, API and realtime privileges remain blocked. The existing global-share rule applies: Tom may grant share only if he already has it. The user editor does not expose global permission controls to managers.
+- Quota assignment/change remains prohibited. Existing quota policy continues through the established preservation guard.
+- Delete requires the acting manager's current password and a fresh authorization check under the user mutation lock. Other managers cannot use the exception.
+- The UI exposes only the three allowed sources that are also present in Tom's own source scopes, and exposes the delete action only for this exact exception.
+
+The name `Tom` is now explicitly approved for this exception. This does not claim that its production display-name-to-mount mapping has been verified: the earlier inventory discrepancy around `/nas-tom` remains a deployment preflight item. Synthetic tests use a fixture mapping; the live MSI and production account/source assignments are not changed by this code work.

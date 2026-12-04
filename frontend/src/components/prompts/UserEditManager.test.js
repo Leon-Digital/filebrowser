@@ -73,11 +73,44 @@ describe("scoped manager directory selection", () => {
     expect(UserEdit.computed.canEditScopes.call(instance)).toBe(true);
   });
 
-  it("keeps the exception's scopes and delete action locked", () => {
+  it("lets Tom manage only the three approved sources and delete the explicit exception", () => {
     const instance = editor();
-    instance.user = { username: "dirk.mueller", managedBy: "tom", permissions: {} };
+    instance.stateUser = {
+      ...instance.stateUser,
+      username: "tom",
+      managedSources: ["Gemeinsam"],
+      scopes: [
+        { name: "Tom", scope: "/" },
+        { name: "Gemeinsam", scope: "/band" },
+        { name: "Firma (Tom)", scope: "/" },
+        { name: "Dirk", scope: "/" },
+        { name: "folder", scope: "/" },
+      ],
+    };
+    instance.user = { username: "dirk.mueller", managedBy: "", permissions: { admin: false }, userManager: false };
     instance.isNew = false;
-    instance.isManagedTarget = true;
+    instance.isManagedTarget = false;
+    instance.isManagerExceptionTarget = UserEdit.computed.isManagerExceptionTarget.call(instance);
+    expect(instance.isManagerExceptionTarget).toBe(true);
+    expect(UserEdit.computed.canEditScopes.call(instance)).toBe(true);
+    expect(UserEdit.computed.canDeleteTarget.call(instance)).toBe(true);
+
+    instance.sourceList = instance.stateUser.scopes.map((source) => ({
+      ...source,
+      path: source.name === "folder" ? "/folder" : "/" + source.name,
+    }));
+    const options = UserEdit.computed.allSourceOptions.call(instance);
+    expect(options.map((option) => option.value)).toEqual(["Tom", "Gemeinsam", "Firma (Tom)"]);
+  });
+
+  it("does not grant the Dirk exception to another manager", () => {
+    const instance = editor();
+    instance.stateUser = { ...instance.stateUser, username: "other-manager" };
+    instance.user = { username: "dirk.mueller", managedBy: "", permissions: { admin: false }, userManager: false };
+    instance.isNew = false;
+    instance.isManagedTarget = false;
+    instance.isManagerExceptionTarget = UserEdit.computed.isManagerExceptionTarget.call(instance);
+    expect(instance.isManagerExceptionTarget).toBe(false);
     expect(UserEdit.computed.canEditScopes.call(instance)).toBe(false);
     expect(UserEdit.computed.canDeleteTarget.call(instance)).toBe(false);
   });

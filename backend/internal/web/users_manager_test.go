@@ -66,7 +66,7 @@ func TestValidateManagerCreatePayloadRestrictsLoginAndOTP(t *testing.T) {
 func TestUserManagerExceptionForDirkMueller(t *testing.T) {
 	manager := &users.User{
 		FrontendUser: users.FrontendUser{
-			Username:   "tom",
+			Username:    "tom",
 			UserManager: true,
 		},
 	}
@@ -76,8 +76,8 @@ func TestUserManagerExceptionForDirkMueller(t *testing.T) {
 			Username: "dirk.mueller",
 		},
 	}
-	if !userManagerCanAccessTarget(manager, dirkMueller) {
-		t.Fatal("Tom should be able to access the dirk.mueller account")
+	if !userManagerCanAccessTarget(manager, dirkMueller) || !isTomDirkException(manager, dirkMueller) {
+		t.Fatal("Tom should have the explicit exception for dirk.mueller")
 	}
 	if userManagerOwnsTarget(manager, dirkMueller) {
 		t.Fatal("the exception account must not become a Tom-owned account")
@@ -91,25 +91,75 @@ func TestUserManagerExceptionForDirkMueller(t *testing.T) {
 	if userManagerCanAccessTarget(manager, admin) {
 		t.Fatal("the exception must not grant access to an administrator account")
 	}
+	assignedElsewhere := &users.User{FrontendUser: users.FrontendUser{Username: "dirk.mueller", ManagedBy: "another-manager"}}
+	if userManagerCanAccessTarget(manager, assignedElsewhere) {
+		t.Fatal("the exception must not bypass another manager's ownership")
+	}
+	otherManager := &users.User{FrontendUser: users.FrontendUser{Username: "other-manager", UserManager: true}}
+	if userManagerCanAccessTarget(otherManager, dirkMueller) {
+		t.Fatal("the exception must be limited to Tom")
+	}
 }
 
-func TestValidateManagerPatchLocksDirkMuellerAccess(t *testing.T) {
+func TestValidateManagerPatchAllowsScopedDirkMuellerAccessButLocksGlobalPermissions(t *testing.T) {
+	setupTestEnv(t)
+	setUserManagerTestSources(t)
+	all := users.SourceFilePermissions{View: true, Download: true, Modify: true, Create: true, Delete: true}
 	manager := &users.User{
 		FrontendUser: users.FrontendUser{
-			Username:   "tom",
-			UserManager: true,
-			Permissions: users.Permissions{Share: true},
+			Username: "tom", UserManager: true,
+			ManagedSources: []string{"Gemeinsam"},
+		},
+		BackendScopes: []users.BackendScope{
+			{Path: "/nas-tom", Scope: "/", Permissions: all},
+			{Path: "/nas-gemeinsam", Scope: "/band", Permissions: all},
+			{Path: "/nas-firma-tom", Scope: "/", Permissions: all},
 		},
 	}
 	target := &users.User{FrontendUser: users.FrontendUser{Username: "dirk.mueller"}}
-	for _, field := range []string{"scopes", "permissions", "sourcePermissions", "otpEnabled", "loginMethod", "lockPassword"} {
-		t.Run("rejects_"+field, func(t *testing.T) {
-			req := &UserRequest{Which: []string{field}}
+	permissions := &users.SourceFilePermissions{View: true, Download: true, Modify: true, Create: true, Delete: true}
+	validScopes := []users.FrontendScope{
+		{Name: "Tom", Scope: "/team", Permissions: permissions},
+		{Name: "Gemeinsam", Scope: "/band/chor", Permissions: permissions},
+		{Name: "Firma (Tom)", Scope: "/firma", Permissions: permissions},
+	}
+	validPatch := &UserRequest{
+		Which: []string{"scopes"},
+		User: users.User{FrontendUser: users.FrontendUser{FrontendScopes: validScopes}},
+	}
+	if err := validateManagerPatch(manager, target, validPatch); err != nil {
+		t.Fatalf("the three explicitly approved sources and full delegated file rights should be accepted: %v", err)
+	}
+
+	for _, forbidden := range []string{"Dirk", "folder"} {
+		t.Run("rejects_source_"+forbidden, func(t *testing.T) {
+			scopes := append([]users.FrontendScope(nil), validScopes...)
+			scopes = append(scopes, users.FrontendScope{Name: forbidden, Scope: "/", Permissions: permissions})
+			req := &UserRequest{
+				Which: []string{"scopes"},
+				User: users.User{FrontendUser: users.FrontendUser{FrontendScopes: scopes}},
+			}
 			if err := validateManagerPatch(manager, target, req); err == nil {
-				t.Fatalf("expected field %q to be rejected", field)
+				t.Fatalf("source %q must not be assignable through the exception", forbidden)
 			}
 		})
 	}
+
+	lockedGlobal := &UserRequest{
+		Which: []string{"permissions"},
+		User: users.User{FrontendUser: users.FrontendUser{Permissions: users.Permissions{Admin: true}}},
+	}
+	if err := validateManagerPatch(manager, target, lockedGlobal); err == nil {
+		t.Fatal("administrator privilege must remain locked for the exception")
+	}
+	lockedShare := &UserRequest{
+		Which: []string{"permissions"},
+		User: users.User{FrontendUser: users.FrontendUser{Permissions: users.Permissions{Share: true}}},
+	}
+	if err := validateManagerPatch(manager, target, lockedShare); err == nil {
+		t.Fatal("share privilege cannot be granted when Tom does not already have it")
+	}
+
 	passwordReset := &UserRequest{Which: []string{"password"}}
 	if err := validateManagerPatch(manager, target, passwordReset); err != nil {
 		t.Fatalf("password reset should be allowed for the exception account: %v", err)
@@ -128,6 +178,40 @@ func TestValidateManagerPatchLocksDirkMuellerAccess(t *testing.T) {
 	}
 	if err := validateManagerPatch(manager, target, &UserRequest{Which: []string{"locale"}}); err != nil {
 		t.Fatalf("ordinary profile editing should be allowed for the exception account: %v", err)
+	}
+}
+func TestValidateTomDirkExceptionScopesRejectsMismappedTomSource(t *testing.T) {
+	setUserManagerTestSources(t)
+	original := users.GetSourceConfig()
+	wrongTom := users.SourceInfo{Path: "/nas-dirk", Name: "Tom", DefaultUserScope: "/"}
+	users.SetSourceConfig(&users.SourceConfigProvider{
+		GetSourceByPath: func(path string) (users.SourceInfo, bool) {
+			if path == "/nas-dirk" {
+				return wrongTom, true
+			}
+			return original.GetSourceByPath(path)
+		},
+		GetSourceByName: func(name string) (users.SourceInfo, bool) {
+			if name == "Tom" {
+				return wrongTom, true
+			}
+			return original.GetSourceByName(name)
+		},
+		GetAllSources: original.GetAllSources,
+	})
+	t.Cleanup(func() { users.SetSourceConfig(original) })
+
+	manager := &users.User{
+		FrontendUser: users.FrontendUser{Username: "tom", UserManager: true},
+		BackendScopes: []users.BackendScope{
+			{Path: "/nas-dirk", Scope: "/", Permissions: users.SourceFilePermissions{View: true}},
+		},
+	}
+	requested := []users.FrontendScope{{
+		Name: "Tom", Scope: "/", Permissions: &users.SourceFilePermissions{View: true},
+	}}
+	if err := validateTomDirkExceptionScopes(manager, requested); err == nil {
+		t.Fatal("a display name mapped to the Dirk source path must be rejected")
 	}
 }
 
@@ -157,8 +241,10 @@ func setUserManagerTestSources(t *testing.T) {
 	t.Helper()
 	previous := users.GetSourceConfig()
 	sources := map[string]users.SourceInfo{
+		"/nas-tom":       {Path: "/nas-tom", Name: "Tom", DefaultUserScope: "/"},
 		"/nas-gemeinsam": {Path: "/nas-gemeinsam", Name: "Gemeinsam", DefaultUserScope: "/"},
 		"/nas-firma-tom": {Path: "/nas-firma-tom", Name: "Firma (Tom)", DefaultUserScope: "/"},
+		"/nas-dirk":      {Path: "/nas-dirk", Name: "Dirk", DefaultUserScope: "/"},
 		"/folder":        {Path: "/folder", Name: "folder", DefaultUserScope: "/"},
 	}
 	byName := map[string]users.SourceInfo{}
@@ -183,7 +269,10 @@ func setUserManagerTestSources(t *testing.T) {
 			return source, ok
 		},
 		GetAllSources: func() []users.SourceInfo {
-			return []users.SourceInfo{sources["/nas-gemeinsam"], sources["/nas-firma-tom"], sources["/folder"]}
+			return []users.SourceInfo{
+				sources["/nas-tom"], sources["/nas-gemeinsam"], sources["/nas-firma-tom"],
+				sources["/nas-dirk"], sources["/folder"],
+			}
 		},
 	})
 	t.Cleanup(func() { users.SetSourceConfig(previous) })

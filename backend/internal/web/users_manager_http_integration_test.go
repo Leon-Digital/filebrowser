@@ -156,10 +156,13 @@ func TestUserManagerHTTPRoutesEnforceAuthenticationAndScopedAuthorization(t *tes
 		}
 	})
 
-	t.Run("manager cannot delete the exception account", func(t *testing.T) {
-		rec := performUserManagerHTTPTestRequest(t, router, http.MethodDelete, "/api/users?username=dirk.mueller", "", managerToken, "manager-password")
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("DELETE exception status=%d body=%s; want 403", rec.Code, rec.Body.String())
+	t.Run("exception deletion requires actor password confirmation", func(t *testing.T) {
+		rec := performUserManagerHTTPTestRequest(t, router, http.MethodDelete, "/api/users?username=dirk.mueller", "", managerToken, "")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("DELETE exception status=%d body=%s; want 401", rec.Code, rec.Body.String())
+		}
+		if _, err := state.GetUserByUsername("dirk.mueller"); err != nil {
+			t.Fatalf("exception account should remain after rejected deletion: %v", err)
 		}
 	})
 
