@@ -147,14 +147,20 @@ func TestValidateManagerPatchAllowsScopedDirkMuellerAccessButLocksGlobalPermissi
 
 	lockedGlobal := &UserRequest{
 		Which: []string{"permissions"},
-		User: users.User{FrontendUser: users.FrontendUser{Permissions: users.Permissions{Admin: true}}},
+		User: users.User{
+			FrontendUser: users.FrontendUser{Permissions: users.Permissions{Admin: true}},
+			PermissionsFieldMask: users.GlobalPermissionsFieldMask{Admin: true},
+		},
 	}
 	if err := validateManagerPatch(manager, target, lockedGlobal); err == nil {
 		t.Fatal("administrator privilege must remain locked for the exception")
 	}
 	lockedShare := &UserRequest{
 		Which: []string{"permissions"},
-		User: users.User{FrontendUser: users.FrontendUser{Permissions: users.Permissions{Share: true}}},
+		User: users.User{
+			FrontendUser: users.FrontendUser{Permissions: users.Permissions{Share: true}},
+			PermissionsFieldMask: users.GlobalPermissionsFieldMask{Share: true},
+		},
 	}
 	if err := validateManagerPatch(manager, target, lockedShare); err == nil {
 		t.Fatal("share privilege cannot be granted when Tom does not already have it")
