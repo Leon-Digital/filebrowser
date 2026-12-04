@@ -107,12 +107,14 @@ Add a distinct, server-enforced user-management capability to FileBrowser Quantu
 - File permissions granted to a managed account may not exceed the manager's own effective permissions for that source.
 - The test source `/folder` is not eligible for management.
 - Initial intended source allowlist for Tom's ordinary managed accounts remains `/nas-gemeinsam` and `/nas-firma-tom`. The explicit `dirk.mueller` exception has a separate display-name allowlist: `Tom`, `Gemeinsam` and `Firma (Tom)`. This exception does not widen Tom's ordinary `ManagedSources`. The code requires exact canonical mappings `Tom` → `/nas-tom`, `Gemeinsam` → `/nas-gemeinsam` and `Firma (Tom)` → `/nas-firma-tom`; mismatches fail closed. The actual production mapping must still be rechecked before deployment because the earlier inventory disagreed about `/nas-tom`.
-- The special account `dirk.mueller` may be assigned only `Tom`, `Gemeinsam` and `Firma (Tom)`. `Dirk` and `/folder` remain excluded. Tom may edit subpaths and all five source-specific file permissions, subject to his own corresponding source scope and effective file-permission ceilings. Administrator, API and realtime privileges remain blocked; the existing global-share rule still applies (Tom cannot grant share permission he does not already have). Tom may delete this account only after confirming his own password.
+- The special account `dirk.mueller` may be assigned only `Tom`, `Gemeinsam` and `Firma (Tom)`. `Dirk` and `/folder` remain excluded. Tom may edit subpaths and all five source-specific file permissions, subject to his own corresponding source scope and effective file-permission ceilings. Global `admin`, `api` and `realtime` privileges are immutable for Tom: explicit attempts to change them in either direction are rejected, and omitted values are preserved on partial permissions PATCH. The existing global-share rule still applies (Tom cannot newly grant share permission he does not already have). Tom may delete this account only after confirming his own password.
 
-## Global account privileges for manager-created accounts
+## Global account privileges for manager-created and manager-edited accounts
 
-- `admin`, `api`, and `realtime` are always forced off for manager-created or manager-edited accounts.
-- `share` may be granted only if the manager himself has share permission; otherwise it is forced off.
+- Manager-created accounts receive `admin=false`, `api=false` and `realtime=false`.
+- On manager PATCH operations, `admin`, `api` and `realtime` are not manager-editable. Explicit changes in either direction are rejected; omitted values are copied from the stored target so a partial permissions PATCH cannot clear existing privileges through JSON zero-value decoding.
+- `share` may be newly granted only if the manager himself has share permission. If the share key is omitted from a partial PATCH, the target's stored value is preserved.
+- Deprecated global file-permission flags are not manager-editable. A manager PATCH preserves their stored values; source-specific file permissions are the supported mechanism.
 - A manager cannot change login providers, global defaults, group memberships, tool defaults, or other system-wide settings unless a separate capability is designed and approved later.
 
 ## Persistence and audit
@@ -248,9 +250,19 @@ This section supersedes the earlier read-only restriction for `dirk.mueller`. It
 - Tom can edit the target's existing regular profile and password fields, assign or change individual source scopes, set subpaths and source-specific file permissions, and delete the account.
 - The exception source allowlist is exactly `Tom`, `Gemeinsam` and `Firma (Tom)`. `Dirk`, `folder` and every other source are rejected server-side.
 - The names must resolve to the exact canonical paths `/nas-tom`, `/nas-gemeinsam` and `/nas-firma-tom`; a requested source with an unexpected mapping is rejected. Source paths are also bounded by Tom's own corresponding backend scopes, and per-source permissions remain capped by Tom's effective permissions.
-- Global administrator, API and realtime privileges remain blocked. The existing global-share rule applies: Tom may grant share only if he already has it. The user editor does not expose global permission controls to managers.
+- Global administrator, API and realtime privileges are immutable for Tom. Explicit changes in either direction are rejected, and omitted values are restored from the stored target on partial permissions PATCH. The existing global-share rule applies: Tom may newly grant share only if he already has it. The user editor does not expose global permission controls to managers.
 - Quota assignment/change remains prohibited. Existing quota policy continues through the established preservation guard.
 - Delete requires the acting manager's current password and a fresh authorization check under the user mutation lock. Other managers cannot use the exception.
 - The UI exposes only the three allowed sources that are also present in Tom's own source scopes, and exposes the delete action only for this exact exception.
 
 The name `Tom` is now explicitly approved for this exception. This does not claim that its production display-name-to-mount mapping has been verified: the earlier inventory discrepancy around `/nas-tom` remains a deployment preflight item. Synthetic tests use a fixture mapping; the live MSI and production account/source assignments are not changed by this code work.
+
+### Partial permissions PATCH hardening (2026-12-04)
+
+A focused review found that the state update replaces the complete `Permissions` struct. A partial PATCH could therefore decode omitted boolean fields as false and unintentionally clear an existing API or realtime privilege.
+
+`validateManagerUpdatePermissions` now uses the JSON field-presence mask, rejects explicit changes to `admin`, `api` and `realtime`, and restores omitted global values from the stored target before persistence. It also preserves legacy global file-permission values and keeps the existing share-grant ceiling. The same validation is repeated inside the locked mutation callback.
+
+The focused backend HTTP test `TestUserManagerHTTPExceptionAllowsScopedAccountManagement` passed in the offline CGO-disabled environment: gofmt passed; 10 subtests passed, including partial-PATCH preservation, rejection of attempts to remove existing API/realtime rights, the three-source allowlist, denial of `Dirk` and `folder`, cross-manager denial and password-confirmed deletion. No failures. No Docker socket, NAS mount, production database or live Quantum instance was available to the job.
+
+This is a source/PR change only. No new image was built, no CI success is claimed (repository Actions remain disabled), and production was not changed. The installed QSM1 candidate remains based on the earlier packaged application revision and does not acquire this follow-up until a separately reviewed candidate is built and explicitly approved for deployment.

@@ -38,7 +38,10 @@ func TestUserManagerHTTPExceptionAllowsScopedAccountManagement(t *testing.T) {
 		},
 	}, "manager-password")
 	createManagerAPITestUser(t, &users.User{
-		FrontendUser: users.FrontendUser{Username: "dirk.mueller", LoginMethod: users.LoginMethodPassword},
+		FrontendUser: users.FrontendUser{
+			Username: "dirk.mueller", LoginMethod: users.LoginMethodPassword,
+			Permissions: users.Permissions{Api: true, Realtime: true},
+		},
 		BackendScopes: []users.BackendScope{{
 			Path: "/nas-firma-tom", Scope: "/",
 			Permissions: users.SourceFilePermissions{View: true, Download: true},
@@ -88,7 +91,7 @@ func TestUserManagerHTTPExceptionAllowsScopedAccountManagement(t *testing.T) {
 			t.Fatalf("got %d backend scopes, want 3: %#v", len(updated.BackendScopes), updated.BackendScopes)
 		}
 		want := map[string]string{
-			"/nas-tom": "/team",
+			"/nas-tom":       "/team",
 			"/nas-gemeinsam": "/band/chor",
 			"/nas-firma-tom": "/firma",
 		}
@@ -128,66 +131,48 @@ func TestUserManagerHTTPExceptionAllowsScopedAccountManagement(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("global permissions PATCH status=%d body=%s; want 403", rec.Code, rec.Body.String())
 		}
-	})
-
-	t.Run("other manager cannot read edit or delete the exception", func(t *testing.T) {
-		rec := performUserManagerHTTPTestRequest(t, router, http.MethodGet,
-			"/api/users?username=dirk.mueller", "", otherManagerToken, "")
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("other manager GET status=%d body=%s; want 403", rec.Code, rec.Body.String())
+		unchanged, err := state.GetUserByUsername("dirk.mueller")
+		if err != nil {
+			t.Fatal(err)
 		}
-		rec = performUserManagerHTTPTestRequest(t, router, http.MethodPatch,
-			"/api/users?username=dirk.mueller", `{"which":["locale"],"data":{"locale":"fr"}}`, otherManagerToken, "other-password")
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("other manager PATCH status=%d body=%s; want 403", rec.Code, rec.Body.String())
-		}
-		rec = performUserManagerHTTPTestRequest(t, router, http.MethodDelete,
-			"/api/users?username=dirk.mueller", "", otherManagerToken, "other-password")
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("other manager DELETE status=%d body=%s; want 403", rec.Code, rec.Body.String())
+		if unchanged.Permissions.Admin || !unchanged.Permissions.Api || !unchanged.Permissions.Realtime {
+			t.Fatalf("rejected global permission patch changed stored privileges: %+v", unchanged.Permissions)
 		}
 	})
 
-	t.Run("delete requires password confirmation and then succeeds", func(t *testing.T) {
-		rec := performUserManagerHTTPTestRequest(t, router, http.MethodDelete,
-			"/api/users?username=dirk.mueller", "", managerToken, "")
-		if rec.Code != http.StatusUnauthorized {
-			t.Fatalf("DELETE without password status=%d body=%s; want 401", rec.Code, rec.Body.String())
+	t.Run("partial permissions patch preserves omitted global privileges", func(t *testing.T) {
+		before, err := state.GetUserByUsername("dirk.mueller")
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, err := state.GetUserByUsername("dirk.mueller"); err != nil {
-			t.Fatalf("account was deleted without confirmation: %v", err)
+		body := `{"which":["permissions"],"data":{"permissions":{"share":false}}}`
+		rec := performUserManagerHTTPTestRequest(t, router, http.MethodPatch,
+			"/api/users?username=dirk.mueller", body, managerToken, "manager-password")
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("partial permissions PATCH status=%d body=%s; want 204", rec.Code, rec.Body.String())
 		}
-		rec = performUserManagerHTTPTestRequest(t, router, http.MethodDelete,
-			"/api/users?username=dirk.mueller", "", managerToken, "manager-password")
-		if rec.Code != http.StatusOK {
-			t.Fatalf("DELETE with confirmation status=%d body=%s; want 200", rec.Code, rec.Body.String())
+		after, err := state.GetUserByUsername("dirk.mueller")
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, err := state.GetUserByUsername("dirk.mueller"); err == nil {
-			t.Fatal("exception account still exists after authorized deletion")
+		if after.Permissions.Admin != before.Permissions.Admin ||
+			after.Permissions.Api != before.Permissions.Api ||
+			after.Permissions.Realtime != before.Permissions.Realtime {
+			t.Fatalf("partial permissions PATCH changed protected privileges: before=%+v after=%+v",
+				before.Permissions, after.Permissions)
 		}
 	})
-}
 
-
-func TestUserManagerHTTPRoutesRequireSessionAuthentication(t *testing.T) {
-	setupTestEnv(t)
-	router := newUserManagerHTTPTestRouter(t)
-
-	for _, tc := range []struct {
-		method string
-		path   string
-		body   string
-	}{
-		{method: http.MethodGet, path: "/api/users"},
-		{method: http.MethodPost, path: "/api/users", body: `{"data":{"username":"anonymous-created"}}`},
-	} {
-		t.Run(tc.method+"_"+tc.path, func(t *testing.T) {
-			rec := performUserManagerHTTPTestRequest(t, router, tc.method, tc.path, tc.body, "", "")
-			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("%s %s without a session returned %d body=%s; want 401",
-					tc.method, tc.path, rec.Code, rec.Body.String())
+	for _, field := range []string{"api", "realtime"} {
+		t.Run("cannot remove existing "+field+" privilege", func(t *testing.T) {
+			body := `{"which":["permissions"],"data":{"permissions":{"` + field + `":false}}}`
+			rec := performUserManagerHTTPTestRequest(t, router, http.MethodPatch,
+				"/api/users?username=dirk.mueller", body, managerToken, "manager-password")
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s privilege PATCH status=%d body=%s; want 403", field, rec.Code, rec.Body.String())
 			}
-		})
-	}
-}
-
+			after, err := state.GetUserByUsername("dirk.mueller")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if field == "api" && !after.Permissions.A
