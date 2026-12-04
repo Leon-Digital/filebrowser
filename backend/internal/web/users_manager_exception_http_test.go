@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,12 +15,13 @@ func TestUserManagerHTTPExceptionAllowsScopedAccountManagement(t *testing.T) {
 	setupTestEnv(t)
 	setUserManagerTestSources(t)
 	previousSources := settings.Config.Server.Sources
+	tempSourceRoot := t.TempDir()
 	settings.Config.Server.Sources = []*settings.Source{
-		{Path: "/nas-tom", Name: "Tom", Config: settings.SourceConfig{DefaultUserScope: "/"}},
-		{Path: "/nas-gemeinsam", Name: "Gemeinsam", Config: settings.SourceConfig{DefaultUserScope: "/"}},
-		{Path: "/nas-firma-tom", Name: "Firma (Tom)", Config: settings.SourceConfig{DefaultUserScope: "/"}},
-		{Path: "/nas-dirk", Name: "Dirk", Config: settings.SourceConfig{DefaultUserScope: "/"}},
-		{Path: "/folder", Name: "folder", Config: settings.SourceConfig{DefaultUserScope: "/"}},
+		{Path: filepath.Join(tempSourceRoot, "nas-tom"), Name: "Tom", Config: settings.SourceConfig{DefaultUserScope: "/"}},
+		{Path: filepath.Join(tempSourceRoot, "nas-gemeinsam"), Name: "Gemeinsam", Config: settings.SourceConfig{DefaultUserScope: "/"}},
+		{Path: filepath.Join(tempSourceRoot, "nas-firma-tom"), Name: "Firma (Tom)", Config: settings.SourceConfig{DefaultUserScope: "/"}},
+		{Path: filepath.Join(tempSourceRoot, "nas-dirk"), Name: "Dirk", Config: settings.SourceConfig{DefaultUserScope: "/"}},
+		{Path: filepath.Join(tempSourceRoot, "folder"), Name: "folder", Config: settings.SourceConfig{DefaultUserScope: "/"}},
 	}
 	t.Cleanup(func() { settings.Config.Server.Sources = previousSources })
 
@@ -94,8 +96,9 @@ func TestUserManagerHTTPExceptionAllowsScopedAccountManagement(t *testing.T) {
 			if expected, ok := want[scope.Path]; !ok || scope.Scope != expected {
 				t.Fatalf("unexpected scope after update: %#v", scope)
 			}
-			if scope.Permissions != full {
-				t.Fatalf("source %q permissions=%+v, want all five file permissions", scope.Path, scope.Permissions)
+			p := scope.Permissions
+			if !p.View || !p.Download || !p.Modify || !p.Create || !p.Delete || !p.Configured {
+				t.Fatalf("source %q permissions=%+v, want all five file permissions configured", scope.Path, p)
 			}
 		}
 	})
