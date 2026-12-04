@@ -1,6 +1,6 @@
 <template>
   <FloatingActionButton
-    v-if="isAdmin"
+    v-if="canManageUsers"
     icon="add"
     variant="primary"
     position="bottom-right"
@@ -111,6 +111,12 @@ export default {
     },
     isAdmin() {
       return state.user.permissions.admin;
+    },
+    isUserManager() {
+      return !!state.user.userManager;
+    },
+    canManageUsers() {
+      return this.isAdmin || this.isUserManager;
     },
     userTableColumns() {
       return [

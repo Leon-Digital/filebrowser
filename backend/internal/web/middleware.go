@@ -296,6 +296,10 @@ func resolveBearerTokenUser(rawToken string) (*users.User, error) {
 		return nil, fmt.Errorf("token has no permission metadata")
 	}
 	applyNamedApiTokenGlobalCaps(&userValue, tokenName)
+	// Management delegation belongs to an authenticated session. API-token caps
+	// have no user-manager capability and must not inherit it from their owner.
+	userValue.UserManager = false
+	userValue.ManagedSources = nil
 	return &userValue, nil
 }
 
@@ -674,18 +678,6 @@ func getProxyUser(w http.ResponseWriter, r *http.Request, data *requestContext, 
 	return fn(w, r, data)
 }
 
-// Middleware to ensure the user is either the requested user or an admin
-func withSelfOrAdminHelper(fn handleFunc) handleFunc {
-	return withUserHelper(func(w http.ResponseWriter, r *http.Request, data *requestContext) (int, error) {
-		// Check if the current user is the same as the requested user or if they are an admin
-		if !data.User.Permissions.Admin {
-			return http.StatusForbidden, nil
-		}
-		// Call the actual handler function with the updated context
-		return fn(w, r, data)
-	})
-}
-
 func wrapHandler(fn handleFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data := &requestContext{
@@ -796,10 +788,6 @@ func withoutUser(fn handleFunc) http.HandlerFunc {
 
 func loginHelper(fn handleFunc) handleFunc {
 	return LoginHelper(false, fn)
-}
-
-func withSelfOrAdmin(fn handleFunc) http.HandlerFunc {
-	return wrapHandler(withSelfOrAdminHelper(fn))
 }
 
 // withTimeoutHelper adds a configurable timeout context to any operation.

@@ -1,7 +1,7 @@
 <template>
   <div class="card-content">
     <errors v-if="error" :errorCode="error.status" />
-    <h2 class="message" v-if="user.loginMethod !== 'password' && !stateUser.permissions.admin">
+    <h2 class="message" v-if="user.loginMethod !== 'password' && !canManageUsers">
       <i class="material-symbols-outlined">sentiment_dissatisfied</i>
       <span>{{ $t("files.lonely") }}</span>
     </h2>
@@ -27,7 +27,7 @@
         </button>
       </div>
       <PasswordRequirementsHint :password="passwordRef" :confirm-password="user.password" />
-      <div style="display: flex; flex-direction: column">
+      <div v-if="!isUserManager || user.username === stateUser.username" style="display: flex; flex-direction: column">
         <div class="settings-items">
           <ToggleSwitch class="item" v-model="user.otpEnabled" :name="$t('otp.name')" />
         </div>
@@ -37,7 +37,7 @@
       </div>
       <hr />
     </div>
-    <div v-if="globalVars.passkeyAvailable" style="margin-top: 0.5em;">
+    <div v-if="globalVars.passkeyAvailable && (!isUserManager || user.username === stateUser.username)" style="margin-top: 0.5em;">
       <span>{{ $t("profileSettings.passkeys") }}</span>
       <div v-if="user.passkeyCredentials && user.passkeyCredentials.length > 0" class="passkey-list">
         <div v-for="pk in user.passkeyCredentials" :key="pk.id" class="passkey-item">
@@ -59,11 +59,35 @@
         {{ addingPasskey ? $t("profileSettings.addingPasskey") : $t("profileSettings.addPasskey") }}
       </button>
     </div>
-    <div v-if="stateUser.permissions.admin">
+    <div v-if="canManageUsers">
       <p v-if="isNew">
         <label for="username">{{ $t("general.username") }}</label>
         <input class="input" type="text" v-model="user.username" id="username" @input="emitUpdate" />
       </p>
+      <p v-else-if="isUserManager">
+        <label for="managed-username">{{ $t("general.username") }}</label>
+        <input id="managed-username" class="input" type="text" :value="user.username" readonly />
+        <span class="small">{{ $t("settings.scopedManagerUsernameFixed") }}</span>
+      </p>
+
+      <div v-if="stateUser.permissions.admin && loaded" class="user-manager-policy">
+        <ToggleSwitch class="item" v-model="user.userManager" :name="$t('settings.userManager')" />
+        <div class="item">
+          <label for="managedBy">{{ $t("settings.managedBy") }}</label>
+          <input class="input" type="text" v-model="user.managedBy" id="managedBy" />
+        </div>
+        <div class="item">
+          <label for="managedSources">{{ $t("settings.managedSources") }}</label>
+          <ExpandDropdown
+            v-model="user.managedSources"
+            input-id="managedSources"
+            :options="allSourceOptions"
+            allow-multiple
+            multi-summary-mode="count"
+            :aria-label="$t('settings.managedSources')"
+          />
+        </div>
+      </div>
 
       <div v-if="user.loginMethod === 'password' && globalVars.passwordAvailable && isNew">
         <label for="password">{{ $t("general.password") }}</label>
@@ -88,7 +112,7 @@
         <PasswordRequirementsHint :password="passwordRef" :confirm-password="user.password" />
       </div>
 
-      <div style="padding-bottom: 1em" v-if="stateUser.permissions.admin">
+      <div style="padding-bottom: 1em" v-if="canEditScopes">
         <label for="scopes">{{ $t("settings.scopes") }}</label>
         <p class="small">{{ $t("settings.sourcePermissionsHelp") }}</p>
         <ExpandDropdown
@@ -123,7 +147,7 @@
                 :permissions="sourcePermissionsFor(source.name)"
                 @changed="(key, value) => onSourcePermissionChange(source.name, key, value)"
               />
-              <div class="scope-quota-block">
+              <div v-if="stateUser.permissions.admin" class="scope-quota-block">
                 <ToggleSwitch
                   class="item"
                   :model-value="scopeQuotaEnabled(source)"
@@ -167,26 +191,29 @@
         />
       </div>
 
-      <div v-if="stateUser.permissions.admin && loaded" class="settings-items user-edit-hub">
+      <div v-if="canManageUsers && loaded" class="settings-items user-edit-hub">
         <SettingsButton
           class="item"
           :name="$t('settings.userEditPreferences')"
-          :description="$t('settings.userDefaultsDescription')"
+          :description="isUserManager ? $t('settings.scopedManagerProfileHelp') : $t('settings.userDefaultsDescription')"
           @click="openPreferencesPrompt"
         />
         <SettingsButton
+          v-if="stateUser.permissions.admin"
           class="item"
           :name="$t('settings.userEditTools')"
           :description="$t('settings.userEditToolsDescription')"
           @click="openToolsPrompt"
         />
         <SettingsButton
+          v-if="stateUser.permissions.admin"
           class="item"
           :name="$t('settings.userEditSidebarLinks')"
           :description="$t('sidebar.customizeLinksDescription')"
           @click="openSidebarLinksPrompt"
         />
         <UserGroupsField
+          v-if="stateUser.permissions.admin"
           class="item"
           v-model="groups"
           :disabled="!groupsReady"
@@ -215,7 +242,7 @@
       :title="$t('general.cancel')">
       {{ $t("general.cancel") }}
     </button>
-    <button v-if="!isNew" @click.prevent="deletePrompt" type="button" class="button button--flat button--red"
+    <button v-if="canDeleteTarget" @click.prevent="deletePrompt" type="button" class="button button--flat button--red"
       aria-label="Delete User" :title="$t('general.delete')">
       {{ $t("general.delete") }}
     </button>
@@ -298,6 +325,8 @@ const PROFILE_SNAPSHOT_FIELDS = [
   "promptRightCloseButton",
   "newFileTemplate",
 ];
+
+const TOM_DIRK_EXCEPTION_SOURCES = ["Tom", "Gemeinsam", "Firma (Tom)"];
 
 export default {
   name: "user-edit",
@@ -406,6 +435,38 @@ export default {
     stateUser() {
       return state.user;
     },
+    isUserManager() {
+      return !this.stateUser.permissions?.admin && !!this.stateUser.userManager;
+    },
+    canManageUsers() {
+      return !!this.stateUser.permissions?.admin || this.isUserManager;
+    },
+    isManagedTarget() {
+      return this.isUserManager
+        && this.user.managedBy === this.stateUser.username
+        && this.user.username !== this.stateUser.username
+        && !this.user.userManager
+        && !this.user.permissions?.admin;
+    },
+    isManagerExceptionTarget() {
+      return this.isUserManager
+        && this.stateUser.username === "tom"
+        && this.user.username === "dirk.mueller"
+        && !this.user.managedBy
+        && !this.user.userManager
+        && !this.user.permissions?.admin;
+    },
+    canEditScopes() {
+      if (this.stateUser.permissions?.admin) return true;
+      return this.isUserManager
+        && (this.isNew || this.isManagedTarget || this.isManagerExceptionTarget);
+    },
+    canDeleteTarget() {
+      if (this.isNew || this.user.username === this.stateUser.username) return false;
+      if (this.stateUser.permissions?.admin) return true;
+      return (this.isManagedTarget || this.isManagerExceptionTarget)
+        && !this.user.userManager && !this.user.permissions?.admin;
+    },
     noSourcesPlaceholder() {
       return this.$t("general.sources", {
         prefix: this.$t("general.no", { suffix: " " }),
@@ -428,10 +489,25 @@ export default {
     passwordAvailable: () => globalVars.passwordAvailable,
     globalVars: () => globalVars,
     allSourceOptions() {
-      return (this.sourceList || []).map((source) => ({
-        value: source.name,
-        label: source.name,
-      }));
+      const delegatedSources = new Set(
+        Array.isArray(this.stateUser.managedSources) ? this.stateUser.managedSources : []
+      );
+      const exceptionSources = new Set(TOM_DIRK_EXCEPTION_SOURCES);
+      return (this.sourceList || [])
+        .filter((source) => {
+          if (!this.isUserManager) return true;
+          if (source.path === "/folder" || String(source.name || "").toLowerCase() === "folder") {
+            return false;
+          }
+          if (this.isManagerExceptionTarget) {
+            return exceptionSources.has(source.name);
+          }
+          return delegatedSources.has(source.name);
+        })
+        .map((source) => ({
+          value: source.name,
+          label: source.name,
+        }));
     },
     selectedSourceNames: {
       get() {
@@ -459,7 +535,7 @@ export default {
           }
           return {
             name,
-            scope: "/",
+            scope: this.sourceScopeBase(name),
             permissions: undefined,
             permissionsExplicit: false,
           };
@@ -501,7 +577,7 @@ export default {
       if (this.isNew || !this.globalVars.passwordAvailable) {
         return false;
       }
-      if (this.stateUser.permissions?.admin && this.stateUser.username !== this.user.username) {
+      if (this.canManageUsers && this.stateUser.username !== this.user.username) {
         return true;
       }
       if (this.user.loginMethod !== "password") {
@@ -542,6 +618,18 @@ export default {
     },
   },
   methods: {
+    sourceScopeBase(sourceName) {
+      if (!this.isUserManager) return "/";
+      const own = (this.stateUser.scopes || []).find((scope) => scope.name === sourceName);
+      return this.normalizeScopeForApi(own?.scope).replace(/\/+$/, "") || "/";
+    },
+    scopePickerPath(source) {
+      const scope = this.normalizeScopeForApi(source.scope);
+      const base = this.sourceScopeBase(source.name);
+      if (base === "/") return scope;
+      if (scope === base) return "/";
+      return scope.startsWith(`${base}/`) ? scope.slice(base.length) : "/";
+    },
     sourceIndexingDisabled(sourceName) {
       return Boolean(state.sources.info?.[sourceName]?.indexingDisabled);
     },
@@ -638,7 +726,20 @@ export default {
         realtime: false,
       };
     },
-    defaultSourceFilePermissions() {
+    defaultSourceFilePermissions(sourceName = "") {
+      if (this.isUserManager) {
+        const ownScope = (this.stateUser.scopes || []).find((scope) => scope.name === sourceName);
+        const ownPermissions = ownScope?.permissions || {};
+        // Start with read-only access and never offer more than the manager
+        // personally has for this source. Additional rights require an explicit choice.
+        return {
+          view: !!ownPermissions.view,
+          download: !!ownPermissions.download,
+          modify: false,
+          create: false,
+          delete: false,
+        };
+      }
       if (this.sourceFilePermissionDefaults) {
         return { ...this.sourceFilePermissionDefaults };
       }
@@ -652,6 +753,18 @@ export default {
     },
     async loadSourceFilePermissionDefaults() {
       if (this.sourceFilePermissionDefaults) {
+        return;
+      }
+      if (!this.stateUser.permissions?.admin) {
+        // Non-admins must not fetch global source defaults. Managers derive a
+        // conservative per-source starting point from their own permissions.
+        this.sourceFilePermissionDefaults = {
+          view: true,
+          download: true,
+          modify: false,
+          create: false,
+          delete: false,
+        };
         return;
       }
       try {
@@ -692,10 +805,10 @@ export default {
     sourcePermissionsFor(sourceName) {
       const scope = this.selectedSources.find((entry) => entry.name === sourceName);
       if (!scope) {
-        return this.defaultSourceFilePermissions();
+        return this.defaultSourceFilePermissions(sourceName);
       }
       if (!scope.permissions) {
-        scope.permissions = { ...this.defaultSourceFilePermissions() };
+        scope.permissions = { ...this.defaultSourceFilePermissions(sourceName) };
       }
       return scope.permissions;
     },
@@ -811,10 +924,37 @@ export default {
       mutations.setLoading("users", true);
       try {
         if (this.isNew) {
-          const response = await settingsApi.getUserDefaults();
-          const defaults = response?.values ?? response;
+          let defaults;
+          if (this.stateUser.permissions.admin) {
+            const response = await settingsApi.getUserDefaults();
+            defaults = response?.values ?? response;
+          } else {
+            // Managers must not read global user defaults. Start from their own profile
+            // while explicitly clearing their scopes and all management privileges.
+            defaults = {
+              ...this.stateUser,
+              username: "",
+              password: "",
+              scopes: [],
+              userManager: false,
+              managedBy: "",
+              managedSources: [],
+              permissions: { admin: false, api: false, share: false, realtime: false },
+              requirePasswordChange: true,
+              lockPassword: false,
+              loginMethod: "password",
+            };
+          }
           this.user = this.normalizeFormUser(defaults, { fromDefaultsTemplate: true });
           this.user.password = "";
+          if (!this.stateUser.permissions.admin) {
+            this.user.scopes = [];
+            this.user.userManager = false;
+            this.user.managedBy = "";
+            this.user.managedSources = [];
+            this.user.permissions = this.defaultPermissions();
+            this.user.requirePasswordChange = true;
+          }
           // Ensure loginMethod is valid, set to first available method if not set or invalid
           const validMethods = [];
           if (this.globalVars.passwordAvailable) validMethods.push("password");
@@ -861,11 +1001,22 @@ export default {
     },
     async initializeForm() {
       await this.loadSourceFilePermissionDefaults();
-      if (!this.stateUser.permissions.admin) {
-        this.sourceList = this.user.scopes || [];
-      } else {
+      if (this.stateUser.permissions.admin) {
         this.sourceList = await settingsApi.get("sources");
+      } else if (this.isUserManager) {
+        if (this.isManagerExceptionTarget) {
+          const allowed = new Set(TOM_DIRK_EXCEPTION_SOURCES);
+          this.sourceList = (this.stateUser.scopes || []).filter((source) => allowed.has(source.name));
+        } else {
+          const managed = new Set(this.stateUser.managedSources || []);
+          this.sourceList = (this.stateUser.scopes || []).filter((source) => managed.has(source.name));
+        }
+      } else {
+        this.sourceList = this.user.scopes || [];
       }
+      this.user.userManager = !!this.user.userManager;
+      this.user.managedBy = this.user.managedBy || "";
+      this.user.managedSources = Array.isArray(this.user.managedSources) ? [...this.user.managedSources] : [];
 
       this.user.password = this.user.password || "";
       // Set default login method
@@ -897,7 +1048,7 @@ export default {
       this.loaded = true;
     },
     syncSessionState() {
-      if (!this.stateUser.permissions.admin) {
+      if (!this.canManageUsers) {
         return;
       }
       const payload = {
@@ -1018,6 +1169,9 @@ export default {
           ? JSON.parse(JSON.stringify(this.user.sidebarLinks))
           : [],
         profile: this.buildProfileSnapshot(this.profileUser),
+        userManager: !!this.user.userManager,
+        managedBy: this.user.managedBy || "",
+        managedSources: Array.isArray(this.user.managedSources) ? [...this.user.managedSources].sort() : [],
       };
     },
     computeChangedFields() {
@@ -1027,6 +1181,9 @@ export default {
       const current = this.buildEditableSnapshot();
       const orig = this.originalSnapshot;
       const fields = [];
+      if (current.userManager !== orig.userManager) fields.push("userManager");
+      if (current.managedBy !== orig.managedBy) fields.push("managedBy");
+      if (JSON.stringify(current.managedSources) !== JSON.stringify(orig.managedSources)) fields.push("managedSources");
       if (JSON.stringify(current.scopes) !== JSON.stringify(orig.scopes)) {
         fields.push("scopes");
       }
@@ -1079,6 +1236,11 @@ export default {
         fields.push("sidebarLinks");
       }
       for (const field of PROFILE_SNAPSHOT_FIELDS) {
+        // The shared profile form normalizes absent arrays/booleans. Such
+        // normalization must not submit fields outside the manager policy.
+        if (this.isUserManager && ["deleteWithoutConfirming", "debugOffice", "newFileTemplate"].includes(field)) {
+          continue;
+        }
         if (isFlatProfileFieldEnforced(this.enforcedPreferences, field)) {
           continue;
         }
@@ -1224,9 +1386,22 @@ export default {
           scopes: scopesToSend,
         };
         delete payload.sourcePermissions;
+        if (!state.user.permissions?.admin) {
+          // A manager-created account must not inherit backend-only fields or
+          // manager ownership metadata from the manager's own session object.
+          for (const field of [
+            "id", "version", "perm", "backendScopes", "backendSourcePermissions",
+            "tokens", "apiKeys", "totpSecret", "totpNonce", "passkeyCredentials",
+            "pinnedItems", "lockPassword", "disableSettings", "disableUpdateNotifications",
+            "showAdvancedProfile", "userManager", "managedBy", "managedSources",
+            "effectiveToolAccess", "declinedDefaultSources",
+          ]) {
+            delete payload[field];
+          }
+        }
 
         if (this.isNew) {
-          if (!state.user.permissions.admin) {
+          if (!this.canManageUsers) {
             notify.showError(this.$t("settings.userNotAdmin"));
             return;
           }
@@ -1352,10 +1527,7 @@ export default {
       const selectionContextId = `user-scope-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
       this.pendingScopeSelectionContextId = selectionContextId;
       this.pendingScopeSourceName = source.name;
-      const initialPath =
-        source.scope && typeof source.scope === "string" && source.scope.length > 0
-          ? source.scope
-          : "/";
+      const initialPath = this.scopePickerPath(source);
       mutations.showPrompt({
         name: "pathPicker",
         props: {
@@ -1389,7 +1561,9 @@ export default {
       if (!sourceName || typeof data.path !== "string") {
         return;
       }
-      const path = data.path;
+      const base = this.sourceScopeBase(sourceName);
+      const relative = data.path.replace(/^\/+/, "");
+      const path = base === "/" ? data.path : (relative ? `${base}/${relative}` : base);
       this.selectedSources = this.selectedSources.map((source) =>
         source.name === sourceName ? { ...source, scope: path } : source
       );

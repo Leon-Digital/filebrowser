@@ -160,3 +160,52 @@ func TestUserDataRoundTrip_profileSettingsOverlay(t *testing.T) {
 		t.Fatal("legacy row without settings overlay fields should keep top-level showFirstLogin")
 	}
 }
+
+
+func TestUserManagerMetadataRoundTrip(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "user-manager.db")
+	store, _, err := NewSQLStore(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	original := &users.User{
+		ID: 42,
+		FrontendUser: users.FrontendUser{
+			Username:       "tom",
+			LoginMethod:    users.LoginMethodPassword,
+			UserManager:    true,
+			ManagedBy:      "dirk",
+			ManagedSources: []string{"Gemeinsam", "Firma (Tom)"},
+		},
+		Version: users.ProfileStorageVersion,
+	}
+	if err = store.CreateUser(original); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := store.GetUserByUsername("tom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.UserManager {
+		t.Fatal("userManager role was not persisted")
+	}
+	if loaded.ManagedBy != "dirk" {
+		t.Fatalf("managedBy=%q want dirk", loaded.ManagedBy)
+	}
+	if len(loaded.ManagedSources) != 2 || loaded.ManagedSources[0] != "Gemeinsam" || loaded.ManagedSources[1] != "Firma (Tom)" {
+		t.Fatalf("managedSources=%#v", loaded.ManagedSources)
+	}
+}
+
+func TestLegacyUserDataDefaultsManagerMetadataToZeroValues(t *testing.T) {
+	legacy := []byte(`{"backendScopes":[],"loginMethod":"password","version":5}`)
+	var loaded users.User
+	if err := finishUserLoad(&loaded, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.UserManager || loaded.ManagedBy != "" || len(loaded.ManagedSources) != 0 {
+		t.Fatalf("legacy user received unexpected manager metadata: role=%v managedBy=%q sources=%#v", loaded.UserManager, loaded.ManagedBy, loaded.ManagedSources)
+	}
+}

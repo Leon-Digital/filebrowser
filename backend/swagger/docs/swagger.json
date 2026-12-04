@@ -7847,6 +7847,15 @@
                 "loginMethod": {
                     "$ref": "#/definitions/users.LoginMethod"
                 },
+                "managedBy": {
+                    "type": "string"
+                },
+                "managedSources": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "newFileTemplate": {
                     "description": "list of custom filenames that will be used as template for new files",
                     "type": "array",
@@ -7967,6 +7976,10 @@
                             "$ref": "#/definitions/users.ToolAccessMap"
                         }
                     ]
+                },
+                "userManager": {
+                    "description": "UserManager is a narrowly scoped account-management capability; it is not global admin.",
+                    "type": "boolean"
                 },
                 "username": {
                     "type": "string"
@@ -8301,6 +8314,15 @@
                 "loginMethod": {
                     "$ref": "#/definitions/users.LoginMethod"
                 },
+                "managedBy": {
+                    "type": "string"
+                },
+                "managedSources": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "newFileTemplate": {
                     "description": "list of custom filenames that will be used as template for new files",
                     "type": "array",
@@ -8436,6 +8458,10 @@
                 },
                 "totpSecret": {
                     "type": "string"
+                },
+                "userManager": {
+                    "description": "UserManager is a narrowly scoped account-management capability; it is not global admin.",
+                    "type": "boolean"
                 },
                 "username": {
                     "type": "string"
