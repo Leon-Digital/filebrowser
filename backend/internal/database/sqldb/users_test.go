@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
+	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
 )
 
 func TestFinishUserLoad_legacyProfileRowPreservesAbsentSettingsFields(t *testing.T) {
@@ -161,7 +162,6 @@ func TestUserDataRoundTrip_profileSettingsOverlay(t *testing.T) {
 	}
 }
 
-
 func TestUserManagerMetadataRoundTrip(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "user-manager.db")
 	store, _, err := NewSQLStore(dbPath)
@@ -207,5 +207,62 @@ func TestLegacyUserDataDefaultsManagerMetadataToZeroValues(t *testing.T) {
 	}
 	if loaded.UserManager || loaded.ManagedBy != "" || len(loaded.ManagedSources) != 0 {
 		t.Fatalf("legacy user received unexpected manager metadata: role=%v managedBy=%q sources=%#v", loaded.UserManager, loaded.ManagedBy, loaded.ManagedSources)
+	}
+}
+
+func TestUserDataRoundTrip_preservesDeclinedDefaultSourcesAndStartupMerge(t *testing.T) {
+	saved := settings.Config
+	defer func() { settings.Config = saved }()
+	settings.Config = settings.Settings{
+		Server: settings.Server{
+			Sources: []*settings.Source{
+				{Path: "/synthetic/default-source", Name: "synthetic", Config: settings.SourceConfig{
+					DefaultEnabled: true, DefaultUserScope: "/",
+				}},
+			},
+		},
+	}
+
+	dbPath := filepath.Join(t.TempDir(), "declined-default-source.db")
+	store, _, err := NewSQLStore(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	original := &users.User{
+		FrontendUser: users.FrontendUser{
+			Username:    "declined-default-source",
+			LoginMethod: users.LoginMethodPassword,
+		},
+		DeclinedDefaultSources: []string{"/synthetic/default-source"},
+	}
+	original.ID = 43
+	if err := store.CreateUser(original); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := store.GetUserByUsername("declined-default-source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.DeclinedDefaultSources) != 1 || loaded.DeclinedDefaultSources[0] != "/synthetic/default-source" {
+		t.Fatalf("declined default source marker lost on SQLite round-trip: %#v", loaded.DeclinedDefaultSources)
+	}
+
+	// Simulate the startup reconciliation after the persisted user is reloaded.
+	merged := settings.MergeDefaultEnabledBackendScopes(loaded.BackendScopes, loaded.DeclinedDefaultSources)
+	if len(merged) != 0 {
+		t.Fatalf("explicitly declined default source was re-added after reload: %#v", merged)
+	}
+}
+
+func TestFinishUserLoad_legacyRowWithoutDeclinedDefaultSources(t *testing.T) {
+	legacy := []byte("{\"backendScopes\":[],\"loginMethod\":\"password\",\"version\":5}")
+	var loaded users.User
+	if err := finishUserLoad(&loaded, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.DeclinedDefaultSources) != 0 {
+		t.Fatalf("legacy row without decline marker should load empty, got %#v", loaded.DeclinedDefaultSources)
 	}
 }

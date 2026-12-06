@@ -16,13 +16,14 @@ import (
 type UserData struct {
 	Password string `json:"password,omitempty"`
 	// BackendScopes: persisted source access (Name = backend path). JSON key "scopes" is historical on-disk.
-	BackendScopes    []users.BackendScope       `json:"backendScopes"`
-	Tokens           map[string]users.AuthToken `json:"tokens,omitempty"`
-	TOTPSecret       string                     `json:"totpSecret,omitempty"`
-	TOTPNonce        string                     `json:"totpNonce,omitempty"`
-	LoginMethod      users.LoginMethod          `json:"loginMethod"`
-	OtpEnabled       bool                       `json:"otpEnabled"`
-	Version          int                        `json:"version"`
+	BackendScopes            []users.BackendScope                   `json:"backendScopes"`
+	DeclinedDefaultSources   []string                               `json:"declinedDefaultSources,omitempty"`
+	Tokens                   map[string]users.AuthToken             `json:"tokens,omitempty"`
+	TOTPSecret               string                                 `json:"totpSecret,omitempty"`
+	TOTPNonce                string                                 `json:"totpNonce,omitempty"`
+	LoginMethod              users.LoginMethod                      `json:"loginMethod"`
+	OtpEnabled               bool                                   `json:"otpEnabled"`
+	Version                  int                                    `json:"version"`
 	ShowFirstLogin           bool                                   `json:"showFirstLogin"`
 	PinnedItems              users.PinnedItems                      `json:"pinnedItems,omitempty"`
 	Profile                  json.RawMessage                        `json:"profile,omitempty"`
@@ -94,6 +95,7 @@ func finishUserLoad(user *users.User, userDataJSON []byte) error {
 	}
 	user.Password = userData.Password
 	user.BackendScopes = userData.BackendScopes
+	user.DeclinedDefaultSources = append([]string(nil), userData.DeclinedDefaultSources...)
 	user.Tokens = userData.Tokens
 	users.IndexTokensForLookup(user.Tokens)
 	user.TOTPSecret = userData.TOTPSecret
@@ -159,6 +161,7 @@ func userDataForPersist(user *users.User) UserData {
 	return UserData{
 		Password:                 user.Password,
 		BackendScopes:            user.BackendScopes,
+		DeclinedDefaultSources:   append([]string(nil), user.DeclinedDefaultSources...),
 		Tokens:                   users.TokensForPersist(user.Tokens),
 		TOTPSecret:               user.TOTPSecret,
 		TOTPNonce:                user.TOTPNonce,
