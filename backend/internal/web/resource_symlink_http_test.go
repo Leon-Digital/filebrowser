@@ -103,6 +103,50 @@ func TestPublicShareDirectoryListingsEnforceShareSymlinkBoundary(t *testing.T) {
 	}
 }
 
+
+func TestPublicShareScopeRelativePathNormalizesBoundary(t *testing.T) {
+	sourceRoot, owner := setupSubtitlesHTTPTest(t)
+	shareRoot := filepath.Join(sourceRoot, "users", "alice", "public")
+	insideDir := filepath.Join(shareRoot, "inside")
+	if err := os.MkdirAll(insideDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(insideDir, "allowed.txt"), []byte("PUBLIC-SYNTHETIC-ONLY\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("inside", filepath.Join(shareRoot, "linked-inside")); err != nil {
+		t.Fatal(err)
+	}
+
+	owner.BackendScopes = []users.BackendScope{{Path: sourceRoot, Scope: "/users/alice"}}
+	if err := state.UpdateUser(owner, "", "backendScopes"); err != nil {
+		t.Fatalf("UpdateUser backendScopes: %v", err)
+	}
+
+	const hash = "public-share-scope-relative-boundary"
+	// The stored path is scope-relative rather than /users/alice/public.
+	createPublicShareSymlinkTestShare(t, sourceRoot, owner.ID, hash, "/public")
+
+	endpoints := []struct {
+		name    string
+		path    string
+		handler http.HandlerFunc
+	}{
+		{name: "full resource listing", path: "/public/api/resources", handler: withHashFile(publicGetResourceHandler)},
+		{name: "compact items listing", path: "/public/api/resources/items", handler: withHashFile(publicItemsGetHandler)},
+	}
+	for _, endpoint := range endpoints {
+		t.Run(endpoint.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, endpoint.path+"?hash="+hash+"&path=linked-inside", nil)
+			rec := httptest.NewRecorder()
+			endpoint.handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "allowed.txt") {
+				t.Fatalf("status=%d body=%q; want 200 with allowed.txt", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestPublicShareRootSymlinkCannotExpandOwnerScope(t *testing.T) {
 	sourceRoot, owner := setupSubtitlesHTTPTest(t)
 	aliceRoot := filepath.Join(sourceRoot, "users", "alice")

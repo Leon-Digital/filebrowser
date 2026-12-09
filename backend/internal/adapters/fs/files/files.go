@@ -206,10 +206,22 @@ func resolveSymlinkBounds(opts utils.FileOptions, userScope, indexPath string, u
 	bound := scope
 	enforceFullPathBound := opts.BoundIndexPath != ""
 	if enforceFullPathBound {
-		if !strings.HasPrefix(opts.BoundIndexPath, "/") {
+		// Share paths are stored either relative to the owner's scope or already
+		// scope-prefixed. Normalize both forms to one full index path.
+		if _, err := utils.ParseSanitizedIndexPath(opts.BoundIndexPath, true); err != nil {
 			return "", "", false, errors.ErrAccessDenied
 		}
-		bound = opts.BoundIndexPath
+		scopePrefix := strings.TrimRight(scope, "/")
+		relativeBound := opts.BoundIndexPath
+		switch {
+		case scopePrefix == "":
+			relativeBound = strings.TrimLeft(relativeBound, "/")
+		case relativeBound == scopePrefix:
+			relativeBound = ""
+		case strings.HasPrefix(relativeBound, scopePrefix+"/"):
+			relativeBound = strings.TrimPrefix(relativeBound, scopePrefix)
+		}
+		bound = utils.JoinScopedIndexPath(scope, relativeBound)
 	}
 	boundPath, err := utils.ParseSanitizedIndexPath(bound, true)
 	if err != nil {
