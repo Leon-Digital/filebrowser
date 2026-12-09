@@ -122,10 +122,8 @@ func withHashFileHelper(fn handleFunc) handleFunc {
 			pathWithoutUserScope = pathWithoutUserScope + "/"
 		}
 		data.IndexPath = pathWithoutUserScope
-		// Skip FileInfoFaster prefetch for performance; handlers must apply equivalent
-		// checks (access rules + GetRealPathScoped with d.Share.Path where bytes are read).
-		// TODO: align all skipped public-share routes on one bound (Share.Path) or stop
-		// skipping FileInfoFaster here for media/metadata/items.
+		// Skip FileInfoFaster prefetch for performance. Each skipped public-share
+		// handler must enforce both the concrete share root and the owner's source scope.
 		if (r.Method == "POST" && strings.Contains(r.URL.Path, "/resources")) ||
 			(r.Method == "POST" && strings.Contains(r.URL.Path, "/resources/view-token")) ||
 			(r.Method == "GET" && strings.Contains(r.URL.Path, "/resources/items")) ||
@@ -147,6 +145,7 @@ func withHashFileHelper(fn handleFunc) handleFunc {
 			ShowHidden:               link.ShowHidden,
 			HideFileExt:              link.HideFileExt,
 			FollowSymlinks:           true,
+			BoundIndexPath:           link.Path,
 			ShowPinnedItems:          true,
 			ShareHash:                hash,
 		}, data.ShareUser)

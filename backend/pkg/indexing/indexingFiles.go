@@ -442,7 +442,9 @@ type PathContext struct {
 type FileInfoRequest struct {
 	IndexPath         string
 	FollowSymlinks    bool
-	BoundIndexPath    string // index prefix for symlink containment (e.g. user scope)
+	BoundIndexPath      string // index prefix for symlink containment (e.g. public share root)
+	OuterBoundIndexPath string // additional containment boundary (e.g. share owner source scope)
+	EnforceBoundForPath bool   // resolve/check the full path, including symlinked parent components
 	ShowHidden        bool
 	HideFileExt       string // Hide files based on their extension
 	Expand            bool   // get child items for directories
@@ -506,7 +508,7 @@ func (idx *Index) resolveSymlinksContained(fsPath, boundIndexPath string) (strin
 
 // resolvePathContext resolves all path characteristics in a SINGLE stat call
 // This eliminates duplicate stat/lstat calls and redundant isHidden/isSymlink checks
-func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boundIndexPath string) (*PathContext, error) {
+func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boundIndexPath, outerBoundIndexPath string, enforceBoundForPath bool) (*PathContext, error) {
 	realPath := utils.JoinUnderSourceRoot(idx.Path, indexPath)
 
 	// ONE filesystem stat call
@@ -518,10 +520,15 @@ func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boun
 	isSymlink := fileInfo.Mode()&os.ModeSymlink != 0
 
 	// Resolve symlink if requested
-	if isSymlink && followSymlinks {
+	if followSymlinks && (isSymlink || enforceBoundForPath) {
 		realPath, err = idx.resolveSymlinksContained(realPath, boundIndexPath)
 		if err != nil {
 			return nil, err
+		}
+		if outerBoundIndexPath != "" {
+			if err := idx.ensureResolvedContained(realPath, outerBoundIndexPath); err != nil {
+				return nil, err
+			}
 		}
 		fileInfo, err = os.Stat(realPath)
 		if err != nil {
@@ -575,7 +582,7 @@ func (idx *Index) evaluateIndexRules(ctx *PathContext, isRoutineScan bool) (isVi
 // User permission checking happens in the API layer (FileInfoFaster)
 func (idx *Index) GetFileInfo(req FileInfoRequest) (*iteminfo.FileInfo, error) {
 	// 1. Resolve path context (single stat call)
-	ctx, err := idx.resolvePathContext(req.IndexPath, req.FollowSymlinks, req.BoundIndexPath)
+	ctx, err := idx.resolvePathContext(req.IndexPath, req.FollowSymlinks, req.BoundIndexPath, req.OuterBoundIndexPath, req.EnforceBoundForPath)
 	if err != nil {
 		return nil, err
 	}
@@ -1198,15 +1205,21 @@ func (idx *Index) GetDirInfo(dirInfo *os.File, stat os.FileInfo, indexPath strin
 // GetRealPathForMutation or GetRealPathForRemoval, which resolve uncached and
 // enforce a caller-supplied scope bound.
 func (idx *Index) GetRealPath(relativePath ...string) (string, bool, error) {
-	return idx.getRealPathInternal("/", false, relativePath...)
+	return idx.getRealPathInternal("/", "", false, relativePath...)
 }
 
 // GetRealPathScoped resolves an index path and rejects symlink targets outside the source and bound prefix.
 func (idx *Index) GetRealPathScoped(boundIndexPath string, relativePath ...string) (string, bool, error) {
-	return idx.getRealPathInternal(boundIndexPath, true, relativePath...)
+	return idx.getRealPathInternal(boundIndexPath, "", true, relativePath...)
 }
 
-func (idx *Index) getRealPathInternal(boundIndexPath string, enforceScope bool, relativePath ...string) (string, bool, error) {
+// GetRealPathScopedWithBounds resolves a path within both a concrete share root and
+// an additional outer scope, such as the share owner's source scope.
+func (idx *Index) GetRealPathScopedWithBounds(boundIndexPath, outerBoundIndexPath string, relativePath ...string) (string, bool, error) {
+	return idx.getRealPathInternal(boundIndexPath, outerBoundIndexPath, true, relativePath...)
+}
+
+func (idx *Index) getRealPathInternal(boundIndexPath, outerBoundIndexPath string, enforceScope bool, relativePath ...string) (string, bool, error) {
 	parts := make([]string, 0, len(relativePath)+1)
 	parts = append(parts, idx.Path)
 	for _, p := range relativePath {
@@ -1217,7 +1230,7 @@ func (idx *Index) getRealPathInternal(boundIndexPath string, enforceScope bool, 
 	if enforceScope && bound == "" {
 		bound = "/"
 	}
-	cacheKey := fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", enforceScope, bound, joinedPath)
+	cacheKey := fmt.Sprintf("realpath|scoped=%t|bound=%q|outer=%q|path=%q", enforceScope, bound, outerBoundIndexPath, joinedPath)
 	isDir, _ := IsDirCache.Get(cacheKey + ":isdir")
 	cached, ok := RealPathCache.Get(cacheKey)
 	if ok && cached != "" {
@@ -1235,6 +1248,11 @@ func (idx *Index) getRealPathInternal(boundIndexPath string, enforceScope bool, 
 	if enforceScope {
 		if err := idx.ensureResolvedContained(realPath, boundIndexPath); err != nil {
 			return "", false, err
+		}
+		if outerBoundIndexPath != "" {
+			if err := idx.ensureResolvedContained(realPath, outerBoundIndexPath); err != nil {
+				return "", false, err
+			}
 		}
 	} else if err := idx.ensureResolvedContained(realPath, "/"); err != nil {
 		return "", false, err

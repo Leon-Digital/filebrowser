@@ -166,6 +166,73 @@ func checkPermissionsImpl(opts utils.FileOptions, user *users.User, s *Service) 
 	return indexPath, userScope, nil
 }
 
+// indexPathWithinScope reports whether candidate is equal to or below scope.
+func indexPathWithinScope(candidate, scope utils.IndexPath) bool {
+	if len(candidate.Parts) < len(scope.Parts) {
+		return false
+	}
+	for i, part := range scope.Parts {
+		if candidate.Parts[i] != part {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveSymlinkBounds keeps ordinary requests inside the user's scope. Public-share
+// requests additionally stay inside the concrete share root and the owner's scope.
+// The second boundary is important when the share root itself is a symlink.
+func resolveSymlinkBounds(opts utils.FileOptions, userScope, indexPath string, user *users.User, idx *indexing.Index) (string, string, bool, error) {
+	if !opts.FollowSymlinks {
+		return "", "", false, nil
+	}
+	if user == nil || idx == nil {
+		return "", "", false, errors.ErrAccessDenied
+	}
+
+	scope := userScope
+	if scope == "" {
+		var err error
+		scope, err = user.GetScopeForSourcePath(idx.Path)
+		if err != nil || scope == "" {
+			return "", "", false, errors.ErrAccessDenied
+		}
+	}
+	scopePath, err := utils.ParseSanitizedIndexPath(scope, true)
+	if err != nil {
+		return "", "", false, errors.ErrAccessDenied
+	}
+
+	bound := scope
+	enforceFullPathBound := opts.BoundIndexPath != ""
+	if enforceFullPathBound {
+		if !strings.HasPrefix(opts.BoundIndexPath, "/") {
+			return "", "", false, errors.ErrAccessDenied
+		}
+		bound = opts.BoundIndexPath
+	}
+	boundPath, err := utils.ParseSanitizedIndexPath(bound, true)
+	if err != nil {
+		return "", "", false, errors.ErrAccessDenied
+	}
+	requestedPath, err := utils.ParseSanitizedIndexPath(indexPath, true)
+	if err != nil {
+		return "", "", false, errors.ErrAccessDenied
+	}
+
+	// A persisted share path must not widen the owner's configured source scope,
+	// and the requested path must remain below that share path.
+	if !indexPathWithinScope(boundPath, scopePath) || !indexPathWithinScope(requestedPath, boundPath) {
+		return "", "", false, errors.ErrAccessDenied
+	}
+
+	outerBound := ""
+	if enforceFullPathBound {
+		outerBound = scopePath.String()
+	}
+	return boundPath.String(), outerBound, enforceFullPathBound, nil
+}
+
 type Items struct {
 	Files   []string `json:"files,omitempty"`
 	Folders []string `json:"folders,omitempty"`
@@ -201,16 +268,20 @@ func getDirItemsImpl(opts utils.FileOptions, user *users.User, s *Service) (Item
 	if idx == nil {
 		return items, fmt.Errorf("could not get index: %v ", opts.Source)
 	}
-	infoReq := indexing.FileInfoRequest{
-		IndexPath:         indexPath,
-		FollowSymlinks:    opts.FollowSymlinks,
-		ShowHidden:        opts.ShowHidden,
-		HideFileExt:       opts.HideFileExt,
-		Expand:            true,
-		SkipExtendedAttrs: true,
+	boundIndexPath, outerBoundIndexPath, enforceBoundForPath, err := resolveSymlinkBounds(opts, userScope, indexPath, user, idx)
+	if err != nil {
+		return items, err
 	}
-	if opts.FollowSymlinks {
-		infoReq.BoundIndexPath = userScope
+	infoReq := indexing.FileInfoRequest{
+		IndexPath:           indexPath,
+		FollowSymlinks:      opts.FollowSymlinks,
+		BoundIndexPath:      boundIndexPath,
+		OuterBoundIndexPath: outerBoundIndexPath,
+		EnforceBoundForPath: enforceBoundForPath,
+		ShowHidden:          opts.ShowHidden,
+		HideFileExt:         opts.HideFileExt,
+		Expand:              true,
+		SkipExtendedAttrs:   true,
 	}
 	info, err := idx.GetFileInfo(infoReq)
 	if err != nil {
@@ -266,16 +337,20 @@ func fileInfoFasterImpl(opts utils.FileOptions, user *users.User, s *Service) (*
 	}
 	// Layer 2: INDEX RULES (global)
 	// Get file info using unified entry point (applies IsViewable/ShouldSkip)
-	fileInfoReq := indexing.FileInfoRequest{
-		IndexPath:         indexPath,
-		FollowSymlinks:    opts.FollowSymlinks,
-		ShowHidden:        opts.ShowHidden,
-		HideFileExt:       opts.HideFileExt,
-		Expand:            opts.Expand,
-		SkipExtendedAttrs: opts.SkipExtendedAttrs,
+	boundIndexPath, outerBoundIndexPath, enforceBoundForPath, err := resolveSymlinkBounds(opts, userScope, indexPath, user, idx)
+	if err != nil {
+		return response, err
 	}
-	if opts.FollowSymlinks {
-		fileInfoReq.BoundIndexPath = userScope
+	fileInfoReq := indexing.FileInfoRequest{
+		IndexPath:           indexPath,
+		FollowSymlinks:      opts.FollowSymlinks,
+		BoundIndexPath:      boundIndexPath,
+		OuterBoundIndexPath: outerBoundIndexPath,
+		EnforceBoundForPath: enforceBoundForPath,
+		ShowHidden:          opts.ShowHidden,
+		HideFileExt:         opts.HideFileExt,
+		Expand:              opts.Expand,
+		SkipExtendedAttrs:   opts.SkipExtendedAttrs,
 	}
 	info, err := idx.GetFileInfo(fileInfoReq)
 	if err != nil {
@@ -295,7 +370,7 @@ func fileInfoFasterImpl(opts utils.FileOptions, user *users.User, s *Service) (*
 	// Build response
 	response.FileInfo = *info
 	if opts.FollowSymlinks && info.Type != "directory" {
-		realPath, _, err := idx.GetRealPathScoped(userScope, indexPath)
+		realPath, _, err := idx.GetRealPathScopedWithBounds(boundIndexPath, outerBoundIndexPath, indexPath)
 		if err != nil {
 			return response, err
 		}
