@@ -442,7 +442,7 @@ type PathContext struct {
 type FileInfoRequest struct {
 	IndexPath           string
 	FollowSymlinks      bool
-	BoundIndexPath      string // index prefix for symlink containment (e.g. public share root)
+	BoundIndexPath      string // primary containment bound (e.g. user scope or public share root)
 	OuterBoundIndexPath string // additional containment boundary (e.g. share owner source scope)
 	EnforceBoundForPath bool   // resolve/check the full path, including symlinked parent components
 	ShowHidden          bool
@@ -506,8 +506,8 @@ func (idx *Index) resolveSymlinksContained(fsPath, boundIndexPath string) (strin
 	return resolved, nil
 }
 
-// resolvePathContext resolves all path characteristics in a SINGLE stat call
-// This eliminates duplicate stat/lstat calls and redundant isHidden/isSymlink checks
+// resolvePathContext resolves path characteristics and, when requested, checks the
+// fully resolved path against its primary and outer containment boundaries.
 func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boundIndexPath, outerBoundIndexPath string, enforceBoundForPath bool) (*PathContext, error) {
 	realPath := utils.JoinUnderSourceRoot(idx.Path, indexPath)
 
