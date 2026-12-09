@@ -14,7 +14,6 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
 )
 
-
 func createPublicShareSymlinkTestShare(t *testing.T, sourceRoot string, ownerID uint64, hash, sharePath string) {
 	t.Helper()
 	link := &share.Share{

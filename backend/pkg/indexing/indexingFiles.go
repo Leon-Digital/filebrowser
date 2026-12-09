@@ -440,16 +440,16 @@ type PathContext struct {
 
 // FileInfoRequest specifies what information to retrieve
 type FileInfoRequest struct {
-	IndexPath         string
-	FollowSymlinks    bool
+	IndexPath           string
+	FollowSymlinks      bool
 	BoundIndexPath      string // index prefix for symlink containment (e.g. public share root)
 	OuterBoundIndexPath string // additional containment boundary (e.g. share owner source scope)
 	EnforceBoundForPath bool   // resolve/check the full path, including symlinked parent components
-	ShowHidden        bool
-	HideFileExt       string // Hide files based on their extension
-	Expand            bool   // get child items for directories
-	IsRoutineScan     bool   // scanner vs API call
-	SkipExtendedAttrs bool   // whether to skip extended attributes
+	ShowHidden          bool
+	HideFileExt         string // Hide files based on their extension
+	Expand              bool   // get child items for directories
+	IsRoutineScan       bool   // scanner vs API call
+	SkipExtendedAttrs   bool   // whether to skip extended attributes
 }
 
 // filesystemBound resolves the filesystem path for an index prefix under this source.
