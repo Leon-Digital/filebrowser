@@ -269,6 +269,13 @@ func TestGetRealPathScopedWithBounds_EnforcesOuterBoundOnCacheHit(t *testing.T) 
 		t.Fatalf("expected the primary-bound cache entry %q to be warm", cacheKey)
 	}
 
+	// Remove the symlink after warming the cache. A cache miss would now return
+	// not-exist; the expected scope error therefore proves the outer bound was
+	// checked against the cached resolution.
+	if err := os.Remove(shareRoot); err != nil {
+		t.Fatal(err)
+	}
+
 	// The cache hit must still enforce the narrower owner scope.
 	if _, _, err := idx.GetRealPathScopedWithBounds(shareIndexPath, "/users/alice", shareIndexPath); !errors.Is(err, liberrors.ErrPathEscapesScope) {
 		t.Fatalf("expected outer owner boundary to reject cached target, got %v", err)
