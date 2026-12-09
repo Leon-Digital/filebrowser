@@ -1221,7 +1221,7 @@ func (idx *Index) GetRealPathScopedWithBounds(boundIndexPath, outerBoundIndexPat
 
 // realPathCacheKey deliberately keys on the primary bound only. Outer bounds are
 // checked on both cache misses and hits, allowing targeted invalidation by the
-// primary bound to remove every cached resolution for that path.
+// primary bound to remove its cached resolutions regardless of the outer bound.
 func realPathCacheKey(enforceScope bool, boundIndexPath, joinedPath string) string {
 	bound := boundIndexPath
 	if enforceScope && bound == "" {
