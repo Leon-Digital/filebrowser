@@ -180,7 +180,11 @@ func applyUserDefaultsFrom(u *users.User, d UserDefaults, keepAccountPermissions
 
 	sourceDefaults := DefaultSourceFilePermissions()
 
-	u.BackendScopes = MergeDefaultEnabledBackendScopes(u.BackendScopes, nil)
+	// Manager-owned accounts must never inherit global default-enabled sources:
+	// their access list is deliberately limited to the manager's delegated scopes.
+	if u.ManagedBy == "" {
+		u.BackendScopes = MergeDefaultEnabledBackendScopes(u.BackendScopes, u.DeclinedDefaultSources)
+	}
 	if len(u.SidebarLinks) == 0 && len(u.BackendScopes) > 0 {
 		scope := u.BackendScopes[0]
 		u.SidebarLinks = append(u.SidebarLinks, users.SidebarLink{
@@ -195,15 +199,21 @@ func applyUserDefaultsFrom(u *users.User, d UserDefaults, keepAccountPermissions
 		u.BackendSourcePermissions = make(map[string]users.SourceFilePermissions)
 	}
 	for i, scope := range u.BackendScopes {
-		if _, ok := u.BackendSourcePermissions[scope.Path]; !ok {
+		if perms, ok := u.BackendSourcePermissions[scope.Path]; ok {
+			if u.BackendScopes[i].Permissions.IsUnset() {
+				u.BackendScopes[i].Permissions = perms
+			}
+			continue
+		}
+		// Preserve permissions explicitly supplied on the scope. Defaults are
+		// only for scopes whose permissions are genuinely unset.
+		if u.BackendScopes[i].Permissions.IsUnset() {
 			perms := sourceDefaults
 			if u.Permissions.Admin {
 				perms = AdminSourceFilePermissions()
 			}
 			u.BackendScopes[i].Permissions = perms
 			u.BackendSourcePermissions[scope.Path] = perms
-		} else if u.BackendScopes[i].Permissions.IsUnset() {
-			u.BackendScopes[i].Permissions = u.BackendSourcePermissions[scope.Path]
 		}
 	}
 

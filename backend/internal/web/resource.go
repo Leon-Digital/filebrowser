@@ -1956,16 +1956,14 @@ func publicItemsGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (
 	}
 	items, err := files.GetDirItems(utils.FileOptions{
 		FollowSymlinks: true,
+		BoundIndexPath: d.Share.Path,
 		Path:           d.IndexPath,
 		Source:         sourceInfo.Name,
 		ShowHidden:     d.ShareUser.ShowHidden,
 		Only:           r.URL.Query().Get("only"),
 	}, d.ShareUser)
 	if err != nil {
-		if err == errors.ErrAccessDenied {
-			return http.StatusForbidden, err
-		}
-		return http.StatusInternalServerError, err
+		return ErrToStatus(err), err
 	}
 	return RenderJSON(w, r, items)
 }

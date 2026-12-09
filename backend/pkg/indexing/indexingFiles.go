@@ -440,14 +440,16 @@ type PathContext struct {
 
 // FileInfoRequest specifies what information to retrieve
 type FileInfoRequest struct {
-	IndexPath         string
-	FollowSymlinks    bool
-	BoundIndexPath    string // index prefix for symlink containment (e.g. user scope)
-	ShowHidden        bool
-	HideFileExt       string // Hide files based on their extension
-	Expand            bool   // get child items for directories
-	IsRoutineScan     bool   // scanner vs API call
-	SkipExtendedAttrs bool   // whether to skip extended attributes
+	IndexPath           string
+	FollowSymlinks      bool
+	BoundIndexPath      string // primary containment bound (e.g. user scope or public share root)
+	OuterBoundIndexPath string // additional containment boundary (e.g. share owner source scope)
+	EnforceBoundForPath bool   // resolve/check the full path, including symlinked parent components
+	ShowHidden          bool
+	HideFileExt         string // Hide files based on their extension
+	Expand              bool   // get child items for directories
+	IsRoutineScan       bool   // scanner vs API call
+	SkipExtendedAttrs   bool   // whether to skip extended attributes
 }
 
 // filesystemBound resolves the filesystem path for an index prefix under this source.
@@ -504,9 +506,9 @@ func (idx *Index) resolveSymlinksContained(fsPath, boundIndexPath string) (strin
 	return resolved, nil
 }
 
-// resolvePathContext resolves all path characteristics in a SINGLE stat call
-// This eliminates duplicate stat/lstat calls and redundant isHidden/isSymlink checks
-func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boundIndexPath string) (*PathContext, error) {
+// resolvePathContext resolves path characteristics and, when requested, checks the
+// fully resolved path against its primary and outer containment boundaries.
+func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boundIndexPath, outerBoundIndexPath string, enforceBoundForPath bool) (*PathContext, error) {
 	realPath := utils.JoinUnderSourceRoot(idx.Path, indexPath)
 
 	// ONE filesystem stat call
@@ -518,10 +520,15 @@ func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boun
 	isSymlink := fileInfo.Mode()&os.ModeSymlink != 0
 
 	// Resolve symlink if requested
-	if isSymlink && followSymlinks {
+	if followSymlinks && (isSymlink || enforceBoundForPath) {
 		realPath, err = idx.resolveSymlinksContained(realPath, boundIndexPath)
 		if err != nil {
 			return nil, err
+		}
+		if outerBoundIndexPath != "" {
+			if err := idx.ensureResolvedContained(realPath, outerBoundIndexPath); err != nil {
+				return nil, err
+			}
 		}
 		fileInfo, err = os.Stat(realPath)
 		if err != nil {
@@ -575,7 +582,7 @@ func (idx *Index) evaluateIndexRules(ctx *PathContext, isRoutineScan bool) (isVi
 // User permission checking happens in the API layer (FileInfoFaster)
 func (idx *Index) GetFileInfo(req FileInfoRequest) (*iteminfo.FileInfo, error) {
 	// 1. Resolve path context (single stat call)
-	ctx, err := idx.resolvePathContext(req.IndexPath, req.FollowSymlinks, req.BoundIndexPath)
+	ctx, err := idx.resolvePathContext(req.IndexPath, req.FollowSymlinks, req.BoundIndexPath, req.OuterBoundIndexPath, req.EnforceBoundForPath)
 	if err != nil {
 		return nil, err
 	}
@@ -1198,29 +1205,50 @@ func (idx *Index) GetDirInfo(dirInfo *os.File, stat os.FileInfo, indexPath strin
 // GetRealPathForMutation or GetRealPathForRemoval, which resolve uncached and
 // enforce a caller-supplied scope bound.
 func (idx *Index) GetRealPath(relativePath ...string) (string, bool, error) {
-	return idx.getRealPathInternal("/", false, relativePath...)
+	return idx.getRealPathInternal("/", "", false, relativePath...)
 }
 
 // GetRealPathScoped resolves an index path and rejects symlink targets outside the source and bound prefix.
 func (idx *Index) GetRealPathScoped(boundIndexPath string, relativePath ...string) (string, bool, error) {
-	return idx.getRealPathInternal(boundIndexPath, true, relativePath...)
+	return idx.getRealPathInternal(boundIndexPath, "", true, relativePath...)
 }
 
-func (idx *Index) getRealPathInternal(boundIndexPath string, enforceScope bool, relativePath ...string) (string, bool, error) {
+// GetRealPathScopedWithBounds resolves a path within both a concrete share root and
+// an additional outer scope, such as the share owner's source scope.
+func (idx *Index) GetRealPathScopedWithBounds(boundIndexPath, outerBoundIndexPath string, relativePath ...string) (string, bool, error) {
+	return idx.getRealPathInternal(boundIndexPath, outerBoundIndexPath, true, relativePath...)
+}
+
+// realPathCacheKey deliberately keys on the primary bound only. Outer bounds are
+// checked on both cache misses and hits, allowing targeted invalidation by the
+// primary bound to remove its cached resolutions regardless of the outer bound.
+func realPathCacheKey(enforceScope bool, boundIndexPath, joinedPath string) string {
+	bound := boundIndexPath
+	if enforceScope && bound == "" {
+		bound = "/"
+	}
+	return fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", enforceScope, bound, joinedPath)
+}
+
+func (idx *Index) getRealPathInternal(boundIndexPath, outerBoundIndexPath string, enforceScope bool, relativePath ...string) (string, bool, error) {
 	parts := make([]string, 0, len(relativePath)+1)
 	parts = append(parts, idx.Path)
 	for _, p := range relativePath {
 		parts = append(parts, utils.CleanIndexPathSegment(p))
 	}
 	joinedPath := filepath.Join(parts...)
-	bound := boundIndexPath
-	if enforceScope && bound == "" {
-		bound = "/"
-	}
-	cacheKey := fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", enforceScope, bound, joinedPath)
+	cacheKey := realPathCacheKey(enforceScope, boundIndexPath, joinedPath)
 	isDir, _ := IsDirCache.Get(cacheKey + ":isdir")
 	cached, ok := RealPathCache.Get(cacheKey)
 	if ok && cached != "" {
+		// The cache key includes the primary bound, but deliberately not the outer
+		// bound. Recheck the outer boundary on every hit so a cached resolution
+		// cannot bypass a caller's narrower owner scope.
+		if outerBoundIndexPath != "" {
+			if err := idx.ensureResolvedContained(cached, outerBoundIndexPath); err != nil {
+				return "", false, err
+			}
+		}
 		return cached, isDir, nil
 	}
 	generation := realPathGeneration.Load()
@@ -1235,6 +1263,11 @@ func (idx *Index) getRealPathInternal(boundIndexPath string, enforceScope bool, 
 	if enforceScope {
 		if err := idx.ensureResolvedContained(realPath, boundIndexPath); err != nil {
 			return "", false, err
+		}
+		if outerBoundIndexPath != "" {
+			if err := idx.ensureResolvedContained(realPath, outerBoundIndexPath); err != nil {
+				return "", false, err
+			}
 		}
 	} else if err := idx.ensureResolvedContained(realPath, "/"); err != nil {
 		return "", false, err
@@ -1279,8 +1312,9 @@ func ClearRealPathCaches() {
 }
 
 // InvalidateRealPathCache drops cached symlink resolutions for indexPath and its
-// ancestors. scopeBounds should include any caller scope prefixes used with
-// GetRealPathScoped (e.g. user or share path).
+// ancestors. scopeBounds should include primary caller bounds used with
+// GetRealPathScoped (e.g. user or share path). Outer bounds are rechecked on every
+// cache hit and are deliberately not part of the cache key.
 func (idx *Index) InvalidateRealPathCache(indexPath string, scopeBounds ...string) {
 	realPathGeneration.Add(1)
 	boundSet := map[string]struct{}{"/": {}, "": {}}
@@ -1304,7 +1338,7 @@ func (idx *Index) InvalidateRealPathCache(indexPath string, scopeBounds ...strin
 		joined := realPathCacheJoinedPath(idx.Path, ip)
 		for _, enforceScope := range []bool{false, true} {
 			for _, bound := range bounds {
-				key := fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", enforceScope, bound, joined)
+				key := realPathCacheKey(enforceScope, bound, joined)
 				RealPathCache.Delete(key)
 				IsDirCache.Delete(key + ":isdir")
 			}

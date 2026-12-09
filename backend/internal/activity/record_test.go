@@ -119,3 +119,64 @@ func assertFieldChange(t *testing.T, change activitydb.FieldChange, field, from,
 			change.Field, change.From, change.To, field, from, to)
 	}
 }
+
+
+func TestRecordUserMutationAttributesManagedAccountChangeToActingManager(t *testing.T) {
+	store := &mockActivityStore{}
+	globalMu.Lock()
+	old := globalRecorder
+	globalMu.Unlock()
+	defer func() {
+		globalMu.Lock()
+		globalRecorder = old
+		globalMu.Unlock()
+	}()
+
+	rec := &Recorder{
+		store:         store,
+		buffer:        make([]activitydb.Entry, 0, 4),
+		flushCh:       make(chan struct{}, 1),
+		stopCh:        make(chan struct{}),
+		doneCh:        make(chan struct{}),
+		maxBuffer:     10000,
+		flushInterval: time.Hour,
+		enabled:       true,
+	}
+	globalMu.Lock()
+	globalRecorder = rec
+	globalMu.Unlock()
+	go rec.loop()
+
+	actor := &Actor{User: &users.User{
+		ID: 17,
+		FrontendUser: users.FrontendUser{Username: "tom"},
+	}}
+	target := &users.User{
+		FrontendUser: users.FrontendUser{Username: "managed-account"},
+	}
+	req := httptest.NewRequest("PATCH", "/api/users?username=managed-account", nil)
+	RecordUserMutation(req, actor, activitydb.EventUserUpdate, target, []activitydb.FieldChange{
+		{Field: "locale", From: "en", To: "de"},
+	})
+	rec.Stop()
+
+	var got []activitydb.Entry
+	for _, batch := range store.inserts {
+		got = append(got, batch...)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected one user-mutation audit entry, got %d", len(got))
+	}
+	if got[0].UserID != 17 {
+		t.Fatalf("audit actor user ID=%d, want manager ID 17", got[0].UserID)
+	}
+	if got[0].EventType != activitydb.EventUserUpdate {
+		t.Fatalf("event type=%q, want %q", got[0].EventType, activitydb.EventUserUpdate)
+	}
+	if got[0].Details.TargetUsername != "managed-account" {
+		t.Fatalf("target username=%q, want managed-account", got[0].Details.TargetUsername)
+	}
+	if len(got[0].Details.Changes) != 1 || got[0].Details.Changes[0].Field != "locale" {
+		t.Fatalf("unexpected audited changes: %#v", got[0].Details.Changes)
+	}
+}

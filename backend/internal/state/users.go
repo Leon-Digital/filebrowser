@@ -213,7 +213,18 @@ func CreateUserKeepingProfile(user *users.User, plaintextPassword string) error 
 	return createUser(user, plaintextPassword, true)
 }
 
+// CreateUserKeepingProfileValidated checks the final account after all defaults
+// and scope expansion, before SQL or cache writes. Delegated callers must not
+// rely only on validation of the incoming request.
+func CreateUserKeepingProfileValidated(user *users.User, plaintextPassword string, validate func(*users.User) error) error {
+	return createUserValidated(user, plaintextPassword, true, validate)
+}
+
 func createUser(user *users.User, plaintextPassword string, keepProfile bool) error {
+	return createUserValidated(user, plaintextPassword, keepProfile, nil)
+}
+
+func createUserValidated(user *users.User, plaintextPassword string, keepProfile bool, validate func(*users.User) error) error {
 	if err := users.ValidateUsername(user.Username); err != nil {
 		return err
 	}
@@ -315,6 +326,12 @@ func createUser(user *users.User, plaintextPassword string, keepProfile bool) er
 	usersMux.Lock()
 	defer usersMux.Unlock()
 
+	if validate != nil {
+		if err := validate(user); err != nil {
+			return err
+		}
+	}
+
 	if user.ID == 0 {
 		nid, genErr := utils.RandomUint64ID()
 		if genErr != nil {
@@ -362,6 +379,20 @@ func FieldListIncludes(fields []string, name string) bool {
 // fields must list JSON tag names (e.g. "showFirstLogin", "scopes", "permissions").
 // If plaintextPassword is provided (non-empty), it will be hashed when "password" is in fields.
 func UpdateUser(user *users.User, plaintextPassword string, fields ...string) error {
+	return updateUser(user, plaintextPassword, false, fields...)
+}
+
+// UpdateUserPreservingScopeQuotas applies a delegated user-manager patch while
+// protecting administrator-controlled quota identities and limits under the user lock.
+func UpdateUserPreservingScopeQuotas(user *users.User, plaintextPassword string, fields ...string) error {
+	return updateUser(user, plaintextPassword, true, fields...)
+}
+
+func updateUser(user *users.User, plaintextPassword string, preserveScopeQuotas bool, fields ...string) error {
+	return updateUserGuarded(user, plaintextPassword, preserveScopeQuotas, 0, nil, fields...)
+}
+
+func updateUserGuarded(user *users.User, plaintextPassword string, preserveScopeQuotas bool, actorID uint64, guard UserMutationGuard, fields ...string) error {
 	if err := validatePatchFieldList(fields...); err != nil {
 		return err
 	}
@@ -375,6 +406,9 @@ func UpdateUser(user *users.User, plaintextPassword string, fields ...string) er
 	storedSnapshot, err := loadExistingUserLocked(user)
 	if err != nil {
 		return fmt.Errorf("user %s not found in cache", user.Username)
+	}
+	if err := checkUserMutationGuardLocked(actorID, storedSnapshot, guard); err != nil {
+		return err
 	}
 	existingUser := cloneUserPtr(storedSnapshot)
 
@@ -420,6 +454,11 @@ func UpdateUser(user *users.User, plaintextPassword string, fields ...string) er
 		if err := applyScopesFromAPI(existingUser); err != nil {
 			return err
 		}
+		if preserveScopeQuotas {
+			if err := PreserveManagedScopeQuotas(storedSnapshot.BackendScopes, existingUser.BackendScopes); err != nil {
+				return err
+			}
+		}
 	}
 
 	if sidebarFieldsPatched(fields) {
@@ -445,6 +484,57 @@ func UpdateUser(user *users.User, plaintextPassword string, fields ...string) er
 	}
 
 	return commitUserUpdate(existingUser, storedSnapshot, sourceDefaults, sourceEnforced)
+}
+
+// PreserveManagedScopeQuotas accepts an omitted quota or an unchanged echo for
+// the same source and scope. It restores the authoritative stored value and
+// rejects quota creation, modification, removal or relocation. The update path
+// calls this again under usersMux with the current stored snapshot.
+func PreserveManagedScopeQuotas(before, after []users.BackendScope) error {
+	protected := make(map[backendScopeKey]users.ScopeQuota)
+	for _, scope := range before {
+		if scope.Quota == nil {
+			continue
+		}
+		key := backendScopeKeyFor(scope)
+		if _, exists := protected[key]; exists {
+			return fmt.Errorf("ambiguous existing scope quota requires administrator review")
+		}
+		protected[key] = *scope.Quota
+	}
+	seen := make(map[backendScopeKey]bool)
+	for i, scope := range after {
+		key := backendScopeKeyFor(scope)
+		existing, hasQuota := protected[key]
+		if scope.Quota != nil {
+			requested := *scope.Quota
+			// An omitted meter and the default index_scope meter are equivalent.
+			if requested.Meter == "" {
+				requested.Meter = quota.MeterIndexScope
+			}
+			compare := existing
+			if compare.Meter == "" {
+				compare.Meter = quota.MeterIndexScope
+			}
+			if !hasQuota || requested != compare {
+				return fmt.Errorf("user managers cannot create or change scope quotas")
+			}
+		}
+		if hasQuota {
+			if seen[key] {
+				return fmt.Errorf("ambiguous quota scope requires administrator review")
+			}
+			seen[key] = true
+			preserved := existing
+			after[i].Quota = &preserved
+		}
+	}
+	for key := range protected {
+		if !seen[key] {
+			return fmt.Errorf("user managers cannot remove or relocate a scope with an existing quota")
+		}
+	}
+	return nil
 }
 
 func commitUserUpdate(existingUser, storedSnapshot *users.User, sourceDefaults users.SourceFilePermissions, sourceEnforced settings.SourceFilePermissionsEnforcement) error {
@@ -690,6 +780,10 @@ func findFieldByJSONTag(t reflect.Type, jsonTag string) string {
 
 // DeleteUser deletes a user by stable numeric id (non-zero).
 func DeleteUser(id uint64) error {
+	return deleteUserGuarded(id, 0, nil)
+}
+
+func deleteUserGuarded(id, actorID uint64, guard UserMutationGuard) error {
 	if id == 0 {
 		return fmt.Errorf("user not found in state")
 	}
@@ -699,6 +793,9 @@ func DeleteUser(id uint64) error {
 	user, err := loadExistingUserLocked(&users.User{ID: id})
 	if err != nil {
 		return fmt.Errorf("user not found in state")
+	}
+	if err := checkUserMutationGuardLocked(actorID, user, guard); err != nil {
+		return err
 	}
 
 	if err := removeUserAccess(user.Username); err != nil {

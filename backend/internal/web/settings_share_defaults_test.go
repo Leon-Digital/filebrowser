@@ -77,3 +77,41 @@ func TestSettingsShareDefaultsPatchHandler_acceptsCombinedPayload(t *testing.T) 
 		t.Fatal("expected allowModify enforced")
 	}
 }
+
+
+func TestSettingsShareDefaultsGetHandler_deniesUserManager(t *testing.T) {
+	setupTestEnv(t)
+	manager := &users.User{FrontendUser: users.FrontendUser{Username: "tom", UserManager: true}}
+	req := httptest.NewRequest(http.MethodGet, "/api/settings/share-defaults", nil)
+	rec := httptest.NewRecorder()
+
+	status, err := settingsShareDefaultsGetHandler(rec, req, &Context{User: manager})
+	if status != http.StatusForbidden {
+		t.Fatalf("status=%d err=%v want 403", status, err)
+	}
+}
+
+func TestSettingsUserDefaultsGetHandler_deniesUserManager(t *testing.T) {
+	setupTestEnv(t)
+	manager := &users.User{FrontendUser: users.FrontendUser{Username: "tom", UserManager: true}}
+	req := httptest.NewRequest(http.MethodGet, "/api/settings/user-defaults", nil)
+	rec := httptest.NewRecorder()
+
+	status, err := settingsUserDefaultsGetHandler(rec, req, &Context{User: manager})
+	if status != http.StatusForbidden {
+		t.Fatalf("status=%d err=%v want 403", status, err)
+	}
+}
+
+
+func TestSettingsToolAccessDefaultsGetHandler_deniesUserManager(t *testing.T) {
+	setupTestEnv(t)
+	manager := &users.User{FrontendUser: users.FrontendUser{Username: "tom", UserManager: true}}
+	req := httptest.NewRequest(http.MethodGet, "/api/settings/tool-access-defaults", nil)
+	rec := httptest.NewRecorder()
+
+	status, err := settingsToolAccessDefaultsGetHandler(rec, req, &Context{User: manager})
+	if status != http.StatusForbidden {
+		t.Fatalf("status=%d err=%v want 403", status, err)
+	}
+}

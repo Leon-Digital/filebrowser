@@ -59,6 +59,7 @@ type FileOptions struct {
 	ShowHidden               bool   // whether to show hidden files (true = show, false = hide)
 	ShowPinnedItems          bool   // whether to show pinned items
 	ShareHash                string // when set, pinned items are loaded from this share link
+	BoundIndexPath           string // optional narrower symlink boundary, e.g. a public share root
 	HideFileExt              string // Hide files based on extensions (eg: '.lrc' or '.srt')
 	FollowSymlinks           bool   // whether to follow symlinks
 	Only                     string // whether to only get files or folders

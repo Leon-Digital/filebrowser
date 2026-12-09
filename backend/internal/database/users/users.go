@@ -244,6 +244,10 @@ type FrontendUser struct {
 	OtpEnabled            bool                             `json:"otpEnabled"`
 	ShowFirstLogin        bool                             `json:"showFirstLogin"`
 	EffectiveToolAccess   map[string]bool                  `json:"effectiveToolAccess,omitempty"`
+	// UserManager is a narrowly scoped account-management capability; it is not global admin.
+	UserManager    bool     `json:"userManager,omitempty"`
+	ManagedBy      string   `json:"managedBy,omitempty"`
+	ManagedSources []string `json:"managedSources,omitempty"`
 	Perm                  Permissions                      `json:"perm,omitzero"`
 }
 

@@ -122,7 +122,10 @@ export default {
     shouldShow(setting) {
       const perm = setting?.permissions || {};
       const userPermissions = /** @type {Record<string, boolean>} */ (state.user.permissions || {});
-      return Object.keys(perm).every((key) => getObjectProperty(userPermissions, key));
+      return Object.keys(perm).every((key) => {
+        if (key === "userManager") return !!state.user?.permissions?.admin || !!state.user?.userManager;
+        return getObjectProperty(userPermissions, key);
+      });
     },
     findSection(setting, view) {
       return setting?.sections?.find(

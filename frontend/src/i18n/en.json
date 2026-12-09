@@ -638,11 +638,16 @@
     "configViewerOpen": "View configuration",
     "configViewerDescription": "Open a read-only view of the current server configuration.",
     "userDefaults": "User defaults",
+    "scopedManagerProfileHelp": "Edit this account's view, language, theme and other personal preferences. Global permissions and security options are locked.",
+    "scopedManagerUsernameFixed": "The login name is fixed. Safe renaming of all access references is not yet available.",
     "userEditPreferences": "User preferences",
     "userEditTools": "Tool access",
     "userEditToolsDescription": "Configure which tools this user can access",
     "userEditSidebarLinks": "Sidebar links",
     "userDefaultsDescription": "Configure default settings applied to new users and enforced policy for all users.",
+    "userManager": "User manager",
+    "managedBy": "Responsible user manager",
+    "managedSources": "Sources this manager may assign",
     "editAsYaml": "Edit as YAML",
     "userDefaultFieldLockedFromConfig": "This default is set in the config file and cannot be changed here.",
     "accountDefaults": "Account defaults",
@@ -1214,3 +1219,4 @@
     "install": "Install app"
   }
 }
+

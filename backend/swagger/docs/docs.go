@@ -7858,6 +7858,15 @@ const docTemplate = `{
                 "loginMethod": {
                     "$ref": "#/definitions/users.LoginMethod"
                 },
+                "managedBy": {
+                    "type": "string"
+                },
+                "managedSources": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "newFileTemplate": {
                     "description": "list of custom filenames that will be used as template for new files",
                     "type": "array",
@@ -7978,6 +7987,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/users.ToolAccessMap"
                         }
                     ]
+                },
+                "userManager": {
+                    "description": "UserManager is a narrowly scoped account-management capability; it is not global admin.",
+                    "type": "boolean"
                 },
                 "username": {
                     "type": "string"
@@ -8312,6 +8325,15 @@ const docTemplate = `{
                 "loginMethod": {
                     "$ref": "#/definitions/users.LoginMethod"
                 },
+                "managedBy": {
+                    "type": "string"
+                },
+                "managedSources": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "newFileTemplate": {
                     "description": "list of custom filenames that will be used as template for new files",
                     "type": "array",
@@ -8447,6 +8469,10 @@ const docTemplate = `{
                 },
                 "totpSecret": {
                     "type": "string"
+                },
+                "userManager": {
+                    "description": "UserManager is a narrowly scoped account-management capability; it is not global admin.",
+                    "type": "boolean"
                 },
                 "username": {
                     "type": "string"

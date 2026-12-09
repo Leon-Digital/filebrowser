@@ -16,19 +16,23 @@ import (
 type UserData struct {
 	Password string `json:"password,omitempty"`
 	// BackendScopes: persisted source access (Name = backend path). JSON key "scopes" is historical on-disk.
-	BackendScopes    []users.BackendScope       `json:"backendScopes"`
-	Tokens           map[string]users.AuthToken `json:"tokens,omitempty"`
-	TOTPSecret       string                     `json:"totpSecret,omitempty"`
-	TOTPNonce        string                     `json:"totpNonce,omitempty"`
-	LoginMethod      users.LoginMethod          `json:"loginMethod"`
-	OtpEnabled       bool                       `json:"otpEnabled"`
-	Version          int                        `json:"version"`
+	BackendScopes            []users.BackendScope                   `json:"backendScopes"`
+	DeclinedDefaultSources   []string                               `json:"declinedDefaultSources,omitempty"`
+	Tokens                   map[string]users.AuthToken             `json:"tokens,omitempty"`
+	TOTPSecret               string                                 `json:"totpSecret,omitempty"`
+	TOTPNonce                string                                 `json:"totpNonce,omitempty"`
+	LoginMethod              users.LoginMethod                      `json:"loginMethod"`
+	OtpEnabled               bool                                   `json:"otpEnabled"`
+	Version                  int                                    `json:"version"`
 	ShowFirstLogin           bool                                   `json:"showFirstLogin"`
 	PinnedItems              users.PinnedItems                      `json:"pinnedItems,omitempty"`
 	Profile                  json.RawMessage                        `json:"profile,omitempty"`
 	Settings                 json.RawMessage                        `json:"settings,omitempty"`
 	BackendSourcePermissions map[string]users.SourceFilePermissions `json:"backendSourcePermissions,omitempty"`
 	Share                    bool                                   `json:"share,omitempty"`
+	UserManager              bool                                   `json:"userManager,omitempty"`
+	ManagedBy                string                                 `json:"managedBy,omitempty"`
+	ManagedSources           []string                               `json:"managedSources,omitempty"`
 	// FilePermissions is read only for v3 users pending startup migration to v4.
 	FilePermissions *users.Permissions `json:"filePermissions,omitempty"`
 }
@@ -91,6 +95,7 @@ func finishUserLoad(user *users.User, userDataJSON []byte) error {
 	}
 	user.Password = userData.Password
 	user.BackendScopes = userData.BackendScopes
+	user.DeclinedDefaultSources = append([]string(nil), userData.DeclinedDefaultSources...)
 	user.Tokens = userData.Tokens
 	users.IndexTokensForLookup(user.Tokens)
 	user.TOTPSecret = userData.TOTPSecret
@@ -101,6 +106,9 @@ func finishUserLoad(user *users.User, userDataJSON []byte) error {
 	user.ShowFirstLogin = userData.ShowFirstLogin
 	user.PinnedItems = userData.PinnedItems
 	user.BackendSourcePermissions = userData.BackendSourcePermissions
+	user.UserManager = userData.UserManager
+	user.ManagedBy = userData.ManagedBy
+	user.ManagedSources = append([]string(nil), userData.ManagedSources...)
 	if len(userData.Profile) > 0 {
 		if err := settings.ApplyProfileToUser(user, userData.Profile); err != nil {
 			return fmt.Errorf("apply user profile: %w", err)
@@ -153,6 +161,7 @@ func userDataForPersist(user *users.User) UserData {
 	return UserData{
 		Password:                 user.Password,
 		BackendScopes:            user.BackendScopes,
+		DeclinedDefaultSources:   append([]string(nil), user.DeclinedDefaultSources...),
 		Tokens:                   users.TokensForPersist(user.Tokens),
 		TOTPSecret:               user.TOTPSecret,
 		TOTPNonce:                user.TOTPNonce,
@@ -165,6 +174,9 @@ func userDataForPersist(user *users.User) UserData {
 		Settings:                 settingsJSON,
 		BackendSourcePermissions: user.BackendSourcePermissions,
 		Share:                    user.Permissions.Share,
+		UserManager:              user.UserManager,
+		ManagedBy:                user.ManagedBy,
+		ManagedSources:           append([]string(nil), user.ManagedSources...),
 	}
 }
 

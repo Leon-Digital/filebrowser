@@ -39,7 +39,7 @@ const settings = [
     component: 'UserManagement',
     icon: 'group',
     sections: [
-      { id: 'main', label: 'general.users', permissions: { admin: true }, icon: 'person' },
+      { id: 'main', label: 'general.users', permissions: { userManager: true }, icon: 'person' },
       { id: 'access', label: 'access.access', component: 'AccessSettings', permissions: { admin: true }, icon: 'lock' },
       { id: 'groups', label: 'access.groups', component: 'GroupsSettings', permissions: { admin: true }, icon: 'groups' },
     ],
