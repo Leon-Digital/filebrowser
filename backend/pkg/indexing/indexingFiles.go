@@ -1219,6 +1219,17 @@ func (idx *Index) GetRealPathScopedWithBounds(boundIndexPath, outerBoundIndexPat
 	return idx.getRealPathInternal(boundIndexPath, outerBoundIndexPath, true, relativePath...)
 }
 
+// realPathCacheKey deliberately keys on the primary bound only. Outer bounds are
+// checked on both cache misses and hits, allowing targeted invalidation by the
+// primary bound to remove every cached resolution for that path.
+func realPathCacheKey(enforceScope bool, boundIndexPath, joinedPath string) string {
+	bound := boundIndexPath
+	if enforceScope && bound == "" {
+		bound = "/"
+	}
+	return fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", enforceScope, bound, joinedPath)
+}
+
 func (idx *Index) getRealPathInternal(boundIndexPath, outerBoundIndexPath string, enforceScope bool, relativePath ...string) (string, bool, error) {
 	parts := make([]string, 0, len(relativePath)+1)
 	parts = append(parts, idx.Path)
@@ -1226,14 +1237,18 @@ func (idx *Index) getRealPathInternal(boundIndexPath, outerBoundIndexPath string
 		parts = append(parts, utils.CleanIndexPathSegment(p))
 	}
 	joinedPath := filepath.Join(parts...)
-	bound := boundIndexPath
-	if enforceScope && bound == "" {
-		bound = "/"
-	}
-	cacheKey := fmt.Sprintf("realpath|scoped=%t|bound=%q|outer=%q|path=%q", enforceScope, bound, outerBoundIndexPath, joinedPath)
+	cacheKey := realPathCacheKey(enforceScope, boundIndexPath, joinedPath)
 	isDir, _ := IsDirCache.Get(cacheKey + ":isdir")
 	cached, ok := RealPathCache.Get(cacheKey)
 	if ok && cached != "" {
+		// The cache key includes the primary bound, but deliberately not the outer
+		// bound. Recheck the outer boundary on every hit so a cached resolution
+		// cannot bypass a caller's narrower owner scope.
+		if outerBoundIndexPath != "" {
+			if err := idx.ensureResolvedContained(cached, outerBoundIndexPath); err != nil {
+				return "", false, err
+			}
+		}
 		return cached, isDir, nil
 	}
 	generation := realPathGeneration.Load()
@@ -1297,8 +1312,9 @@ func ClearRealPathCaches() {
 }
 
 // InvalidateRealPathCache drops cached symlink resolutions for indexPath and its
-// ancestors. scopeBounds should include any caller scope prefixes used with
-// GetRealPathScoped (e.g. user or share path).
+// ancestors. scopeBounds should include primary caller bounds used with
+// GetRealPathScoped (e.g. user or share path). Outer bounds are rechecked on every
+// cache hit and are deliberately not part of the cache key.
 func (idx *Index) InvalidateRealPathCache(indexPath string, scopeBounds ...string) {
 	realPathGeneration.Add(1)
 	boundSet := map[string]struct{}{"/": {}, "": {}}
@@ -1322,7 +1338,7 @@ func (idx *Index) InvalidateRealPathCache(indexPath string, scopeBounds ...strin
 		joined := realPathCacheJoinedPath(idx.Path, ip)
 		for _, enforceScope := range []bool{false, true} {
 			for _, bound := range bounds {
-				key := fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", enforceScope, bound, joined)
+				key := realPathCacheKey(enforceScope, bound, joined)
 				RealPathCache.Delete(key)
 				IsDirCache.Delete(key + ":isdir")
 			}

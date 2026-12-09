@@ -224,6 +224,122 @@ func TestInvalidateRealPathCache_ClearsGetRealPathEntry(t *testing.T) {
 	}
 }
 
+func TestGetRealPathScopedWithBounds_EnforcesOuterBoundOnCacheHit(t *testing.T) {
+	root := t.TempDir()
+	sourceRoot := filepath.Join(root, "srv")
+	aliceRoot := filepath.Join(sourceRoot, "users", "alice")
+	bobPrivate := filepath.Join(sourceRoot, "users", "bob", "private")
+	for _, dir := range []string{aliceRoot, bobPrivate} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	privateFile := filepath.Join(bobPrivate, "private.txt")
+	if err := os.WriteFile(privateFile, []byte("private"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shareRoot := filepath.Join(aliceRoot, "public")
+	if err := os.Symlink(filepath.Join("..", "bob", "private"), shareRoot); err != nil {
+		t.Fatal(err)
+	}
+
+	idx := symlinkTestIndex(sourceRoot)
+	shareIndexPath := "/users/alice/public"
+
+	// Warm the same primary-bound cache entry without the additional owner bound.
+	realPath, _, err := idx.GetRealPathScoped(shareIndexPath, shareIndexPath)
+	if err != nil {
+		t.Fatalf("warm primary-bound cache: %v", err)
+	}
+	want, err := filepath.EvalSymlinks(privateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realPath, err = filepath.EvalSymlinks(realPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if realPath != want {
+		t.Fatalf("warm lookup resolved to %q, want %q", realPath, want)
+	}
+
+	joined := realPathCacheJoinedPath(sourceRoot, shareIndexPath)
+	cacheKey := fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", true, shareIndexPath, joined)
+	if _, ok := RealPathCache.Get(cacheKey); !ok {
+		t.Fatalf("expected the primary-bound cache entry %q to be warm", cacheKey)
+	}
+
+	// The cache hit must still enforce the narrower owner scope.
+	if _, _, err := idx.GetRealPathScopedWithBounds(shareIndexPath, "/users/alice", shareIndexPath); !errors.Is(err, liberrors.ErrPathEscapesScope) {
+		t.Fatalf("expected outer owner boundary to reject cached target, got %v", err)
+	}
+}
+
+func TestInvalidateRealPathCache_ClearsGetRealPathScopedWithBoundsEntry(t *testing.T) {
+	sourceRoot, userScope := setupSymlinkEscapeFixture(t)
+	idx := symlinkTestIndex(sourceRoot)
+
+	shareDir := filepath.Join(sourceRoot, "user1", "public")
+	if err := os.MkdirAll(shareDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	firstTarget := filepath.Join(shareDir, "first.txt")
+	secondTarget := filepath.Join(shareDir, "second.txt")
+	if err := os.WriteFile(firstTarget, []byte("first"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secondTarget, []byte("second"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(shareDir, "cache_link")
+	if err := os.Symlink("first.txt", linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	shareScope := "/user1/public"
+	indexPath := "/user1/public/cache_link"
+	realPath, _, err := idx.GetRealPathScopedWithBounds(shareScope, userScope, indexPath)
+	if err != nil {
+		t.Fatalf("warm bounded cache: %v", err)
+	}
+	wantFirst, err := filepath.EvalSymlinks(firstTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if realPath != wantFirst {
+		t.Fatalf("warm lookup resolved to %q, want %q", realPath, wantFirst)
+	}
+
+	joined := realPathCacheJoinedPath(sourceRoot, indexPath)
+	cacheKey := fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", true, shareScope, joined)
+	if _, ok := RealPathCache.Get(cacheKey); !ok {
+		t.Fatalf("expected bounded cache entry %q", cacheKey)
+	}
+
+	if err := os.Remove(linkPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("second.txt", linkPath); err != nil {
+		t.Fatal(err)
+	}
+	idx.InvalidateRealPathCache(indexPath, shareScope)
+	if _, ok := RealPathCache.Get(cacheKey); ok {
+		t.Fatal("InvalidateRealPathCache should remove the bounded cache entry")
+	}
+
+	realPath, _, err = idx.GetRealPathScopedWithBounds(shareScope, userScope, indexPath)
+	if err != nil {
+		t.Fatalf("resolve after invalidation: %v", err)
+	}
+	wantSecond, err := filepath.EvalSymlinks(secondTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if realPath != wantSecond {
+		t.Fatalf("lookup after invalidation resolved to %q, want %q", realPath, wantSecond)
+	}
+}
+
 func TestGetRealPathForMutation_ExistingInScope(t *testing.T) {
 	sourceRoot, userScope := setupSymlinkEscapeFixture(t)
 	idx := symlinkTestIndex(sourceRoot)
