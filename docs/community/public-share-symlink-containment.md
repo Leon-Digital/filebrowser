@@ -58,7 +58,15 @@ All fixtures use temporary directories and synthetic file contents. No productio
 | Scope-relative share path | The stored share path is relative to the owner's scope | Normalize and enforce both bounds |
 | Warm-cache outer-bound check | A resolution cached under a broader context is requested with a narrower owner bound | Recheck and reject |
 
-The local candidate work includes targeted resolver and HTTP-level tests for these cases. The test runs were focused; this note does not claim a full repository regression, cross-platform completion, or an upstream acceptance.
+## Evidence and limitations
+
+- The isolated filesystem reproduction passed: **PASS_TWO_LEVEL_SYMLINK_BOUNDARY_REPRODUCTION**, with eight checks covering final-component, parent-component, in-share and share-root symlink cases.
+- Candidate Go HTTP and resolver regression tests were added, including cache-hit and cache-invalidation cases.
+- **Those Go regression tests have not been executed.** The MSI work area has no Go binary; its package inventory showed no installed golang package. The local container had Go 1.23.2, while the repository requires Go 1.27.0, and had no network access to obtain the required toolchain.
+- The current PR head has no GitHub Actions run or check-runs. Successful runs from earlier commits are not evidence for the current head.
+- Accordingly, compilation, the targeted Go test command, cross-platform behavior and the complete repository regression remain unverified. The filesystem reproduction is not a substitute for those tests.
+- The current upstream PR #3482 was reviewed read-only; no upstream code was changed.
+- No production system, real user account, private path or credential is part of the synthetic fixtures.
 
 ## Relation to upstream PR #3482
 
@@ -76,14 +84,6 @@ A focused implementation should:
 4. revalidate outer bounds on cache hits, or include them in the cache key;
 5. add tests for both allowed and denied paths, including a warmed-cache case.
 
-## Evidence and limitations
-
-- The candidate was developed in an isolated synthetic environment.
-- Targeted directory-listing and resolver-boundary tests were reported passing on the candidate branch.
-- The current upstream PR #3482 was reviewed read-only; no upstream code was changed.
-- This note is not a claim that the candidate is ready to merge. The implementation still needs to be extracted into a minimal patch against the current upstream base and tested there.
-- No production system, real user account, private path or credential is part of the test fixtures.
-
 ## Next step
 
-Prepare a focused upstream patch containing only the dual-boundary resolver changes and their regression tests. Run the affected test packages against the current upstream base, then request maintainer review.
+Obtain a Go 1.27.x runner and execute the targeted tests against the current candidate. Only after they pass should the implementation be extracted into a minimal patch based on the current upstream branch and submitted for maintainer review.
